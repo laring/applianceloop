@@ -1,0 +1,36 @@
+name: closed-loop-check
+on: [push, pull_request]
+
+jobs:
+  spec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install pyyaml
+      - name: 产品定义/BOM/机电接口检查
+        run: python scripts/check_spec.py --strict
+
+  # ---- 以下按项目进度逐步启用 ----
+  # pcb:   # 需要 KiCad 镜像，ERC/DRC 失败即阻断
+  #   runs-on: ubuntu-latest
+  #   container: kicad/kicad:8.0
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: kicad-cli sch erc --exit-code-violations pcb/main.kicad_sch
+  #     - run: kicad-cli pcb drc --exit-code-violations pcb/main.kicad_pcb
+  #
+  # firmware:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: pip install platformio
+  #     - run: pio run -d fw && pio test -d fw -e native
+  #
+  # mech:   # CadQuery 导出 STEP，并做壁厚/干涉脚本检查
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - run: pip install cadquery
+  #     - run: python mech/build.py && python mech/check_dfm.py
