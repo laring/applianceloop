@@ -1,0 +1,109 @@
+# ============================================================
+# 产品定义文件 v0.1 —— 桌面风扇（试点）
+# 规则：所有阶段只读/改本文件；未确认的值写 TBD；
+#       带 "# 假设" 的值是建议默认值，须在 open_questions 中确认后才能 locked。
+# ============================================================
+schema_version: 0.1
+
+meta:
+  product_name: lit            # 须与 id.logo_text、packaging.product_name_on_box 一致
+  category: 桌面小家电 / 桌面风扇
+  version: v0.1
+  owner: TBD
+
+market:
+  status: draft
+  target_users: 书桌/办公桌近距离个人送风使用者（学生、办公族）   # 假设
+  target_regions: [CN]         # 假设：先做国内，出口会增加认证与多语言成本
+  price_band_rmb: {min: 20, max: 50}   # 用户确认
+  differentiators: []          # 待与用户确认后填写；每条需对应 requirements
+
+requirements:
+  status: draft
+  items:
+    - {id: REQ-001, text: "USB-C 5V 供电，机内不含市电", priority: must, verify: 检查电路与实测输入, owner: pcb}
+    - {id: REQ-002, text: "关 + 3 档风速，单按键循环切换", priority: must, verify: 功能测试, owner: fw}
+    - {id: REQ-003, text: "最低档噪声不超过 TBD dB(A)（距 1 m）", priority: should, verify: 台架测试（待数值确认）, owner: system}
+    - {id: REQ-004, text: "扇叶堵转检测，超过 2 s 自动停机并指示故障", priority: must, verify: 人为堵转测试, owner: fw}
+    - {id: REQ-005, text: "输入过流保护（PTC 或电子限流）", priority: must, verify: 短路与过载测试, owner: pcb}
+    - {id: REQ-006, text: "扇叶前后设防护网，手指不可触及扇叶", priority: must, verify: 检查并按适用标准的试指测试（标准待核实）, owner: mech}
+    - {id: REQ-007, text: "桌面倾斜 TBD° 不倾倒", priority: should, verify: 倾斜台测试, owner: mech}
+    - {id: REQ-008, text: "电子 BOM 不超过目标成本", priority: must, verify: scripts/check_spec.py, owner: system}
+
+id:                            # 工业设计（风格词取自你原提示词）
+  status: draft
+  style_keywords: [太空感, 轻盈, 年轻, 简约]
+  cmf: {color: TBD, material: TBD, finish: TBD}
+  logo_text: lit
+
+mech:                          # 单位 mm
+  status: draft
+  form_factor: 立式桌面扇       # 假设
+  envelope_mm: {l: 150, w: 130, h: 190}     # 假设，需随风扇尺寸校核
+  pcb_cavity_mm: {l: 60, w: 40, h: 15}      # 假设
+  wall_thickness_mm: 2.0       # 假设，待模具厂确认
+  draft_angle_deg: 1.5         # 假设，待模具厂确认
+  material: ABS 或 PC+ABS（阻燃等级待核实）
+  parting_notes: TBD
+
+electrical:
+  status: draft
+  power:
+    input: USB-C               # 仅作 5V 受电端；CC 引脚按规范加下拉电阻（待核对规范）
+    mains_in_device: false
+    voltage_v: 5
+    max_current_a: 1.0         # 假设，须按所选风扇实测确定
+  load:
+    fan: {type: 轴流直流风扇, size_mm: 120, voltage_v: 5, pwm_input: true, tach_output: true}   # 假设，型号待选
+  mcu: TBD                     # 低成本 MCU，选型待确认
+  pcb:
+    layers: 2
+    size_mm: {l: 50, w: 30}    # 假设
+    thickness_mm: 1.6
+    mount_holes: []
+  pins:                        # 接口契约：引脚号待选定 MCU 后填写
+    - {pin: TBD, function: PWM_FAN,    net: FAN_PWM,   direction: out}
+    - {pin: TBD, function: TACH_FAN,   net: FAN_TACH,  direction: in}
+    - {pin: TBD, function: BTN_MODE,   net: BTN,       direction: in}
+    - {pin: TBD, function: LED_STATUS, net: LED,       direction: out}
+    - {pin: TBD, function: ISENSE,     net: I_SENSE,   direction: adc_in}
+
+firmware:
+  status: draft
+  toolchain: PlatformIO
+  features: [3 档风速, 软启动, 堵转检测, 故障指示]
+  protections: [watchdog, over_current, stall_detect]
+  ota: false
+
+packaging:
+  status: draft
+  product_name_on_box: lit
+  dieline_format: TBD
+  copy_claims: []
+
+cost:
+  status: draft
+  target_bom_rmb: 9            # 假设占位：bom.csv 含电子件与风扇；外壳、包装、模具摊销另计，询价后校正
+  target_retail_rmb: 39        # 假设：价带 20–50 内取中偏上，待定价策略确认
+  target_gross_margin: TBD
+  yield_assumption: TBD
+
+compliance:
+  status: draft
+  required_certs: []           # 适用标准与强制认证范围待核实，勿凭印象填写
+  safety_review_required: false
+  notes: 名称 lit 需做商标检索（相关类别待核实）；无无线模块、无市电、无电池（假设），以降低认证复杂度；具体仍待核实
+
+open_questions:                # 关闭后将 status 改为 closed，并回填上方对应字段
+  - {id: Q1, status: closed, answer: "名称 lit"}
+  - {id: Q2, status: closed, answer: "价带 20–50 元；成本目标由我推算，见 Q6"}
+  - {id: Q3, status: closed, answer: "仅国内 CN（按推荐）"}
+  - {id: Q4, status: closed, answer: "120 mm 立式桌面扇，3 档，无摇头（按推荐）"}
+  - {id: Q5, status: closed, answer: "无电池、无线、App（按推荐）"}
+  - {id: Q6, status: open, text: "成本目标 BOM 9 元 / 零售 39 元为占位假设，需询价（风扇模组、MCU）后校正；同时估算首批量以评估模具摊销", recommend: "先询价再定"}
+  - {id: Q7, status: open, text: "lit 商标检索与可注册性", recommend: "开模前完成"}
+  - {id: Q8, status: open, text: "REQ-003 噪声数值、REQ-007 倾斜角、卖点 differentiators、CMF 配色", recommend: "造型草图选定后一并确定"}
+
+change_log:
+  - {date: 2026-11-01, by: claude, section: all, reason: "创建桌面风扇 v0.1 草稿，含假设值"}
+  - {date: 2026-11-01, by: claude, section: meta/market/cost/id/packaging, reason: "用户确认：名称 lit，价带 20–50 元，其余按推荐；关闭 Q1–Q5"}

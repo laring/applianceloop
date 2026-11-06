@@ -84,7 +84,7 @@ if None not in (cl, cw, pl, pw):
 
 # 6. 引脚冲突
 pins = spec["electrical"].get("pins", []) or []
-for p, c in Counter(x.get("pin") for x in pins).items():
+for p, c in Counter(x.get("pin") for x in pins if not is_tbd(x.get("pin"))).items():
     if c > 1:
         add("FAIL", f"MCU 引脚 {p} 被重复分配", "pcb / fw")
 
@@ -119,6 +119,11 @@ elif not spec["compliance"].get("required_certs"):
 prot = spec["firmware"].get("protections", [])
 if "watchdog" not in prot:
     add("WARN", "固件未启用看门狗", "fw")
+
+# 10. 待确认问题（假设未被确认前，不得 lock）
+oq = [q for q in spec.get("open_questions", []) if q.get("status") != "closed"]
+if oq:
+    add("WARN", f"{len(oq)} 个待确认问题未关闭: " + ", ".join(q["id"] for q in oq), "spec(由负责人确认)")
 
 # 输出
 fails = [i for i in issues if i[0] == "FAIL"]
