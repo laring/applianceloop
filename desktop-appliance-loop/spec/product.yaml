@@ -5,46 +5,60 @@
 # ============================================================
 schema_version: 0.1
 
+project:
+  focus: [id, mech, electrical, firmware]            # 当前阶段重点
+  deferred: [market, cost, packaging, compliance]    # 暂缓：不阻塞检查，记录保留，后续恢复
+
 meta:
   product_name: lit            # 须与 id.logo_text、packaging.product_name_on_box 一致
   category: 桌面小家电 / 桌面风扇
   version: v0.1
-  owner: TBD
+  owner: lit 项目组（负责人待指定）
 
 market:
   status: draft
   target_users: 书桌/办公桌近距离个人送风使用者（学生、办公族）   # 假设
   target_regions: [CN]         # 假设：先做国内，出口会增加认证与多语言成本
   price_band_rmb: {min: 20, max: 50}   # 用户确认
-  differentiators: []          # 待与用户确认后填写；每条需对应 requirements
+  differentiators:             # 自动补全（假设），每条对应需求
+    - 太空感简约造型（id）
+    - USB-C 即插即用，无需专用电源（REQ-001）
+    - 堵转与过流双重保护（REQ-004、REQ-005）
 
 requirements:
   status: draft
   items:
     - {id: REQ-001, text: "USB-C 5V 供电，机内不含市电", priority: must, verify: 检查电路与实测输入, owner: pcb}
-    - {id: REQ-002, text: "关 + 3 档风速，单按键循环切换", priority: must, verify: 功能测试, owner: fw}
-    - {id: REQ-003, text: "最低档噪声不超过 TBD dB(A)（距 1 m）", priority: should, verify: 台架测试（待数值确认）, owner: system}
+    - {id: REQ-002, text: "关 + 2 档风速（低/高），单按键循环切换", priority: must, verify: 功能测试, owner: fw}
+    - {id: REQ-003, text: "高档噪声不超过 40 dB(A)、低档不超过 32 dB(A)（距 1 m）", priority: should, verify: 台架测试（数值为自动补全的假设，待实测定标）, owner: system}
     - {id: REQ-004, text: "扇叶堵转检测，超过 2 s 自动停机并指示故障", priority: must, verify: 人为堵转测试, owner: fw}
     - {id: REQ-005, text: "输入过流保护（PTC 或电子限流）", priority: must, verify: 短路与过载测试, owner: pcb}
     - {id: REQ-006, text: "扇叶前后设防护网，手指不可触及扇叶", priority: must, verify: 检查并按适用标准的试指测试（标准待核实）, owner: mech}
-    - {id: REQ-007, text: "桌面倾斜 TBD° 不倾倒", priority: should, verify: 倾斜台测试, owner: mech}
+    - {id: REQ-007, text: "桌面倾斜 10° 不倾倒", priority: should, verify: 倾斜台测试, owner: mech}
     - {id: REQ-008, text: "电子 BOM 不超过目标成本", priority: must, verify: scripts/check_spec.py, owner: system}
 
 id:                            # 工业设计（风格词取自你原提示词）
   status: draft
   style_keywords: [太空感, 轻盈, 年轻, 简约]
-  cmf: {color: TBD, material: TBD, finish: TBD}
+  cmf: {color: 白色, material: ABS（注塑本色）, finish: 哑光皮纹}   # 自动补全：与概念图 A 一致
   logo_text: lit
+  reference_image: id/concept_A.png   # 候选方案 A，有条件通过，详见 id/selected.md
+  selected: A (candidate)
 
 mech:                          # 单位 mm
   status: draft
   form_factor: 立式桌面扇       # 假设
-  envelope_mm: {l: 150, w: 130, h: 190}     # 假设，需随风扇尺寸校核
-  pcb_cavity_mm: {l: 60, w: 40, h: 15}      # 假设
+  tilt: fixed                  # Q10 已确认：固定角度
+  # 包络方向约定：l=面向使用者的左右宽度, w=前后进深, h=高度
+  fan_frame: {size_mm: 92, thickness_mm: 25}                              # 取自参考风扇规格（92×92×25 mm）；量产型号另行选定
+  stack: {neck_mm: 40, base_h_mm: 30, base_dia_mm: 130, clearance_mm: 2}   # 假设，可调
+  base_layout: {button_max_height_mm: 5, pcb_gap_to_top_mm: 6, usb_overhang_mm: 1.0, max_port_recess_mm: 3.0}   # 假设：PCB 悬挂在底座上壳下；接口最大缩进待线缆插头尺寸核对
+  envelope_mm: {l: 150, w: 130, h: 210}     # 假设：按 92 mm 风扇与立柱 40/底座 30 推算（208 mm）；压缩立柱可回到 190
+  pcb_cavity_mm: {l: 70, w: 60, h: 15}      # 假设：底座内部空间大，PCB 可向后加长
   wall_thickness_mm: 2.0       # 假设，待模具厂确认
   draft_angle_deg: 1.5         # 假设，待模具厂确认
   material: ABS 或 PC+ABS（阻燃等级待核实）
-  parting_notes: TBD
+  parting_notes: 头部前后壳沿轴向中面分型；底座上壳与底板于底部平面分型；防护网随前/后壳一体注塑（假设，待模具厂评审）
 
 electrical:
   status: draft
@@ -52,28 +66,86 @@ electrical:
     input: USB-C               # 仅作 5V 受电端；CC 引脚按规范加下拉电阻（待核对规范）
     mains_in_device: false
     voltage_v: 5
-    max_current_a: 1.0         # 假设，须按所选风扇实测确定
+    max_current_a: 0.5         # Q14：USB 默认 500 mA 预算；系统估算负载见 overhead_a
+    overhead_a: 0.03           # MCU、LED 等其余电流，假设
   load:
-    fan: {type: 轴流直流风扇, size_mm: 120, voltage_v: 5, pwm_input: true, tach_output: true}   # 假设，型号待选
-  mcu: TBD                     # 低成本 MCU，选型待确认
+    fan:                       # 参考风扇：Noctua NF-A9 5V PWM（仅作参数依据，量产型号另行选定，Q21）
+      type: 轴流直流风扇（4 线）
+      size_mm: 92
+      thickness_mm: 25
+      voltage_v: 5
+      current_typ_a: 0.21      # 参考风扇规格页
+      current_max_a: 0.26      # 参考风扇规格页
+      max_rpm: 2000            # 参考风扇规格页
+      pwm_freq_hz: 25000       # 4 线风扇通用值，未在参考页核实；低成本风扇可能是低频 PWM（Q21）
+      tach_output: open_collector
+      tach_ppr: 2              # 每转脉冲数，通用值，待核对
+      connector_pinout: [GND, VCC, TACH, PWM]   # 参考风扇：1 黑 GND、2 黄 VCC、3 绿 RPM、4 蓝 PWM
+  load_switch:                 # 限流开关，已核对 TI 数据表（TPS20xxC 系列）与产品页
+    part: TPS2051CDBV
+    enable: active_high
+    fault_flag: {polarity: active_low, output: open_drain, deglitch_ms: 9, asserted_on: [over_current, over_temperature]}
+    current_limit_typ_a: 0.85  # 固定恒流限流，精度约 ±20%
+    continuous_max_a: 0.5
+    vin_range_v: [4.5, 5.5]
+  button: {max_height_mm: 5}   # Q20：总高含按键帽须 ≤ 5 mm
+  swd: {header: "5 针 2.54 mm 排针：3V3 / SWDIO / SWCLK / NRST / GND"}
+  mcu: STM32C011F6P6           # 选型结论见 fw/MCU_SELECTION.md；TSSOP20；温度等级后缀待定
   pcb:
     layers: 2
-    size_mm: {l: 50, w: 30}    # 假设
+    size_mm: {l: 50, w: 40}    # 自动补全：加长到 40 mm 以容纳全部器件
+    front_chamfer_mm: 14       # Q18 方案 A：前缘两角各倒 14 mm（梯形），使 USB-C 靠近外壁
     thickness_mm: 1.6
-    mount_holes: []
-  pins:                        # 接口契约：引脚号待选定 MCU 后填写
-    - {pin: TBD, function: PWM_FAN,    net: FAN_PWM,   direction: out}
-    - {pin: TBD, function: TACH_FAN,   net: FAN_TACH,  direction: in}
-    - {pin: TBD, function: BTN_MODE,   net: BTN,       direction: in}
-    - {pin: TBD, function: LED_STATUS, net: LED,       direction: out}
-    - {pin: TBD, function: ISENSE,     net: I_SENSE,   direction: adc_in}
+    mount_holes:               # PCB 局部坐标，原点在板中心；假设，待结构确认
+      - {x: -21, y: 10, dia_mm: 2.7}  # 后移，避开前角倒角区
+      - {x: 21,  y: 10, dia_mm: 2.7}
+    placement_mm:              # PCB 局部坐标：x 向右，y 向后（前缘 y=-20）；结构与布板共用
+      button: {x: 14,  y: -9}
+      led:    {x: -14, y: -9}
+    layout:                    # 布板：USB 贴前缘；锚点固定；其余按期望位置自动避让摆放（顺序即摆放顺序）
+      usb: {ref: J1}
+      anchors:
+        SW1: {x: 14, y: -9}
+        D2:  {x: -14, y: -9}
+        J2:  {x: -12, y: 15.5, rot: 90, side: bottom}
+        J4:  {x: 12, y: 15.5, rot: 90, side: bottom}
+      prefs:
+        U3: [3, 5]
+        U1: [7, -3]
+        U2: [-9, 1]
+        D1: [-9, -7]
+        C1: [-5, -4]
+        R1: [-4, -10]
+        R2: [4, -10]
+        C2: [12, -2]
+        C3: [-14, -2]
+        C4: [-4, 2]
+        C5: [-2, 8]
+        C6: [-6, 8]
+        R3: [10, 2]
+        R4: [11, 7]
+        R5: [14, 8]
+        R6: [-14, -5]
+  pins:                        # 接口契约；引脚与复用功能核对自 fw/data/stm32c011f6_tssop20.yaml，由 scripts/gen_pins.py 校验
+    - {pin: PA6, function: PWM_FAN,    net: FAN_PWM,   direction: out, periph: TIM3_CH1}
+    - {pin: PA7, function: TACH_FAN,   net: FAN_TACH,  direction: in,  periph: TIM14_CH1}
+    - {pin: PA8, function: BTN_MODE,   net: BTN,       direction: in}
+    - {pin: PA3, function: LED_STATUS, net: LED,       direction: out}
+    - {pin: PA5, function: FAN_EN,     net: FAN_EN,    direction: out}
+    - {pin: PA4, function: FAULT_N,    net: FAULT_N,   direction: in}
 
 firmware:
   status: draft
   toolchain: PlatformIO
-  features: [3 档风速, 软启动, 堵转检测, 故障指示]
+  features: [2 档风速, 软启动, 堵转检测, 故障指示]
+  speed_levels: 2              # 低 / 高；低档占空比须实测，兼顾可靠启动、噪声与风量
   protections: [watchdog, over_current, stall_detect]
   ota: false
+  pwm_freq_hz: 25000           # 由 scripts/gen_pins.py 换算为定时器分频与周期；须与风扇数据表一致
+  led_scheme: 单 LED：开机闪烁次数表示档位，快闪表示故障   # Q16
+  startup_state: off           # Q17
+  persist_level: false         # Q17：不记忆档位
+  mcu_resources: {flash_used_kb: 6.7, flash_total_kb: 32, ram_used_kb: 1.5, ram_total_kb: 6}   # 独立编译结果，含 1.25 KB 堆栈预留
 
 packaging:
   status: draft
@@ -98,12 +170,37 @@ open_questions:                # 关闭后将 status 改为 closed，并回填�
   - {id: Q1, status: closed, answer: "名称 lit"}
   - {id: Q2, status: closed, answer: "价带 20–50 元；成本目标由我推算，见 Q6"}
   - {id: Q3, status: closed, answer: "仅国内 CN（按推荐）"}
-  - {id: Q4, status: closed, answer: "120 mm 立式桌面扇，3 档，无摇头（按推荐）"}
+  - {id: Q4, status: closed, answer: "立式桌面扇，3 档，无摇头；风扇改为 92 mm（原 120 mm，因几何冲突，见 Q11）"}
   - {id: Q5, status: closed, answer: "无电池、无线、App（按推荐）"}
-  - {id: Q6, status: open, text: "成本目标 BOM 9 元 / 零售 39 元为占位假设，需询价（风扇模组、MCU）后校正；同时估算首批量以评估模具摊销", recommend: "先询价再定"}
-  - {id: Q7, status: open, text: "lit 商标检索与可注册性", recommend: "开模前完成"}
-  - {id: Q8, status: open, text: "REQ-003 噪声数值、REQ-007 倾斜角、卖点 differentiators、CMF 配色", recommend: "造型草图选定后一并确定"}
+  - {id: Q6, status: deferred, text: "成本目标与询价（见 cost/rfq.md）", recommend: "造型与电路稳定后恢复"}
+  - {id: Q7, status: deferred, text: "lit 商标检索", recommend: "开模前完成"}
+  - {id: Q8, status: closed, answer: "自动补全（均为假设，待实测或确认）：高档噪声 ≤ 40 dB(A)、低档 ≤ 32 dB(A)；倾斜 10°；卖点三条；配色白色 ABS 哑光"}
+  - {id: Q9,  status: closed, answer: "成品 120 mm 方框风扇（按推荐）"}
+  - {id: Q10, status: closed, answer: "头部固定角度（按推荐）"}
+  - {id: Q11, status: closed, answer: "选 B：92 mm 方框风扇；包络 150×130×210 mm（骨架计算 138×130×208）"}
+  - {id: Q12, status: closed, answer: "Logo 以左上角标识为准（按推荐）"}
+  - {id: Q13, status: closed, answer: "4 线风扇，PWM 25 kHz 级，TACH 开集电极；具体型号选定后对照数据表核对（按推荐）"}
+  - {id: Q14, status: closed, answer: "按 USB 默认 5V/500 mA 兼容设计，风扇满速电流目标 ≤ 500 mA（按推荐）"}
+  - {id: Q15, status: closed, answer: "EDA 用 KiCad（按推荐）"}
+  - {id: Q16, status: closed, answer: "单颗 LED：开机闪烁次数表示档位，快闪表示故障（按推荐）"}
+  - {id: Q17, status: closed, answer: "不记忆档位，上电默认关机（按推荐）"}
+  - {id: Q18, status: closed, answer: "方案 A：PCB 前角倒角 14 mm，接口缩进 3.0 mm（缩进允许值为假设，样品阶段用常见 USB-C 线缆插入验证）（按推荐）"}
+  - {id: Q19, status: closed, answer: "同意：取消 ISENSE，新增 FAN_EN(out) 与 FAULT_N(in)；限流值、EN 极性、故障标志行为待数据表核对（按推荐）"}
+  - {id: Q20, status: closed, answer: "按推荐：外围按数据表核对后定（限流开关 TPS2051C 已核对：使能高有效，故障标志低有效开漏）；按键选总高 ≤ 5 mm 的 SMD 轻触开关；SWD 用 5 针 2.54 mm 排针（按推荐）"}
+  - {id: Q21, status: open, text: "风扇数据来自参考型号（Noctua NF-A9 5V PWM，仅作依据）。低成本 5V 风扇可能使用低频 PWM，且不一定是 25 kHz；量产型号选定后须核对 PWM 频率与极性、TACH 类型、启动占空比，并更新 spec", recommend: "选型时优先核对 PWM 频率；固件已按 spec 的 pwm_freq_hz 自动换算分频"}
 
 change_log:
   - {date: 2026-11-01, by: claude, section: all, reason: "创建桌面风扇 v0.1 草稿，含假设值"}
   - {date: 2026-11-01, by: claude, section: meta/market/cost/id/packaging, reason: "用户确认：名称 lit，价带 20–50 元，其余按推荐；关闭 Q1–Q5"}
+  - {date: 2026-11-01, by: claude, section: id, reason: "登记候选方案 A（concept_A.png），有条件通过，新增 Q9–Q12"}
+  - {date: 2026-11-01, by: claude, section: mech/open_questions, reason: "按推荐关闭 Q9/Q10/Q12；新增风扇框架与堆叠参数；几何自检发现 Q4 与 Q11 冲突，Q11 保持 open"}
+  - {date: 2026-11-01, by: claude, section: mech/electrical, reason: "用户选方案 B：风扇 92 mm，包络高放宽到 210 mm；关闭 Q4/Q11"}
+  - {date: 2026-11-01, by: claude, section: project/electrical/mech, reason: "用户聚焦造型结构与电路：成本等暂缓；新增 Q13–Q17；补充安装孔与底座布局假设"}
+  - {date: 2026-11-01, by: claude, section: mech/electrical, reason: "新增底座 v0.2 结构模型与检查；发现 USB-C 缩进超限，新增 Q18；新增电路设计说明 pcb/DESIGN.md"}
+  - {date: 2026-11-01, by: claude, section: electrical/open_questions, reason: "新增 SKiDL 电源模块 PoC（pcb/power_block.py），交叉检查发现 ISENSE 无法由所选限流开关提供，新增 Q19"}
+  - {date: 2026-11-01, by: claude, section: electrical/firmware/open_questions, reason: "按推荐关闭 Q13–Q19：最大电流 0.5 A；PCB 前角倒角 14 mm、安装孔后移；引脚表取消 ISENSE，新增 FAN_EN/FAULT_N；固件指示与上电状态"}
+  - {date: 2026-11-01, by: claude, section: electrical/firmware, reason: "MCU 选型 STM32C011F6P6；引脚表分配真实引脚；新增 PlatformIO 固件骨架、主机测试、ARM 独立编译；主板网表加入 MCU/SWD/按键/LED；新增 Q20"}
+  - {date: 2026-11-01, by: claude, section: electrical/open_questions, reason: "按推荐关闭 Q20；核对限流开关数据表：使能高有效、FLT 低有效开漏且约 9 ms 去抖、限流约 0.85 A、连续额定 0.5 A；新增按键高度与 SWD 约束"}
+  - {date: 2026-11-01, by: claude, section: requirements/firmware, reason: "用户要求风速由 3 档改为 2 档：REQ-002、固件状态机、测试、LED 闪烁次数（低 1 次/高 2 次）同步修改；Q4 为历史记录，保持原文"}
+  - {date: 2026-11-06, by: claude, section: all, reason: "按用户要求自动补全数据以跑通整个工程：参考风扇参数、噪声/倾斜目标、配色、卖点、PCB 加长到 50×40 与器件摆位、PWM 频率可配置；关闭 Q8，新增 Q21"}
+  - {date: 2026-11-07, by: claude, section: electrical/pcb, reason: "跑通完整流水线：自动布板（pcbnew + Freerouting v2.1.0）DRC 0 违规 0 未连接；真实布板回灌结构检查无干涉；BOM 由网表自动生成；修复 __NOCONNECT 伪网络把未用引脚连在一起的问题"}

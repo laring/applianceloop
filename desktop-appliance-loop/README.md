@@ -1,5 +1,16 @@
 # 桌面小家电 · 垂直工程闭环（v0.1 试点）
 
+## 一键运行整条流水线
+
+```bash
+sh scripts/setup_tools.sh        # 准备 Unity 与 Freerouting v2.1.0
+python3 scripts/run_all.py       # 检查 → 引脚 → 网表 → BOM → 自动布板 → 结构装配 → 固件测试与编译
+```
+
+报告：`reports/run_all_report.md`；制造文件：`pcb/poc_power/board/lit_fab.zip`。
+依赖：KiCad 7+（含 pcbnew）、Java 21、cadquery、skidl、arm-none-eabi-gcc。详见 `docs`：指南文档与 `pcb/DESIGN.md`。
+
+
 把"产品概念 → 结构 → 电子 → 固件 → 包装 → 成本 → 合规"放进一个 Git 仓库，
 以 `spec/product.yaml` 为唯一数据源，每次提交由 CI 自动检查并指出问题应回流到哪个阶段。
 

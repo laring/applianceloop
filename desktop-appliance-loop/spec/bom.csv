@@ -1,11 +1,20 @@
 ref,mpn,description,package,qty,unit_cost_rmb,moq,rohs,source_url,status
-M1,TBD,5V 120mm 直流风扇（PWM+测速）,模组,1,0,0,unknown,,待询价
-U1,TBD,MCU,TBD,1,0,0,unknown,,待选型
-Q1,TBD,风扇驱动 MOSFET,TBD,1,0,0,unknown,,待选型
-J1,TBD,USB-C 受电接口,TBD,1,0,0,unknown,,待选型
-R_CC,TBD,CC 下拉电阻（2 个）,TBD,2,0,0,unknown,,待核对规范
-F1,TBD,过流保护（PTC 或限流芯片）,TBD,1,0,0,unknown,,待选型
-U2,TBD,3.3V 稳压器（若 MCU 需要）,TBD,1,0,0,unknown,,待确认
-D1,TBD,USB 端口 ESD/TVS,TBD,1,0,0,unknown,,待选型
-SW1,TBD,模式按键,TBD,1,0,0,unknown,,待选型
-LED1,TBD,状态指示灯,TBD,1,0,0,unknown,,待选型
+"C1,C2",TBD,C 10uF,C_0805_2012Metric,2,0,0,unknown,,待选型（占位值，待数据表核对）
+"C3,C4",TBD,C 1uF,C_0603_1608Metric,2,0,0,unknown,,待选型（占位值，待数据表核对）
+C5,TBD,C 100nF,C_0603_1608Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+C6,TBD,C 4.7uF,C_0805_2012Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+D1,TBD,D_TVS TVS(单向，5V 轨，型号待选),D_SMB,1,0,0,unknown,,待选型（占位值，待数据表核对）
+D2,TBD,LED LED(颜色/Vf 待选),LED_0603_1608Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+J1,TBD,USB_C_Receptacle_PowerOnly_6P USB-C PowerOnly,USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal,1,0,0,unknown,,待选型（占位值，待数据表核对）
+J2,TBD,Conn_01x04 风扇接口(参考风扇引脚顺序),PinHeader_1x04_P2.54mm_Vertical,1,0,0,unknown,,待选型（占位值，待数据表核对）
+J4,TBD,"Conn_01x05 SWD(3V3,SWDIO,SWCLK,NRST,GND)",PinHeader_1x05_P2.54mm_Vertical,1,0,0,unknown,,待选型（占位值，待数据表核对）
+"R1,R2",TBD,R 5.1k,R_0603_1608Metric,2,0,0,unknown,,待选型（占位值，待数据表核对）
+R3,TBD,R 100k,R_0603_1608Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+R4,TBD,R 10k,R_0603_1608Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+R5,TBD,R 100k(EN 高有效，默认下拉关断),R_0603_1608Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+R6,TBD,R 330,R_0603_1608Metric,1,0,0,unknown,,待选型（占位值，待数据表核对）
+SW1,TBD,SW_Push 按键(型号待选),SW_Push_1P1T_NO_CK_KMR2,1,0,0,unknown,,待选型（占位值，待数据表核对）
+U1,TPS2051CDBVR,TPS2051CDBV TPS2051CDBV,SOT-23-5,1,0,0,unknown,,已选型（TI 数据表已核对：使能高有效、固定限流）
+U2,AP2112K-3.3TRG1,AP2112K-3.3 AP2112K-3.3,SOT-23-5,1,0,0,unknown,,待核对（型号后缀与额定电流未查数据表）
+U3,STM32C011F6P6,STM32C011F6Px STM32C011F6P6(暂定),TSSOP-20_4.4x6.5mm_P0.65mm,1,0,0,unknown,,暂定（数据表 Rev 3；后缀与温度等级待确认）
+M1,Noctua NF-A9 5V PWM（参考，仅作参数依据）,92mm 5V 4线风扇，满速电流 0.26 A,模组,1,0,0,unknown,,参考型号（Q21：量产型号另行选定）
