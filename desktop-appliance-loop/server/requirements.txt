@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn>=0.29
+pyyaml
+pydantic>=2
+httpx
+pytest
+skidl
+cadquery
+matplotlib
+pillow

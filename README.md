@@ -3,6 +3,11 @@
 本地前后端 MVP，原工程完整保存在 desktop-appliance-loop/。Web 数据在 web/state.json 持久保存，首次启动读取提供的 product.yaml。
 
 ## 启动
+Windows 项目工具已配置时，从项目根目录运行 `.\web\start-workbench.ps1`。然后访问 [本机工作台](http://127.0.0.1:8020/)。
+
+「工程验证」提供项目切换、单阶段及整条流水线运行、阶段日志和本次产物。「参数与反馈」继续使用 `web/state.json`。
+
+参数与反馈页面也支持单独启动。
 已附带 PyYAML 纯 Python 模块及许可证，无需安装依赖。需要 Python 3.10+。在本目录执行：
 
     python -m pip install -r requirements.txt --target web/vendor --config-settings=--global-option=--without-libyaml
@@ -23,7 +28,7 @@
 GET /api/state；POST /api/spec（source, revision）；POST /api/check（revision）；POST /api/issue（id,status,revision）；POST /api/contract（index,status,revision）。错误返回 400，版本冲突返回 409。
 
 ## 边界
-这是本地工程管理 MVP。真实 KiCad ERC/DRC、CAD 干涉/DFM、固件编译测试均未接入，人工评审仍待完成，无量产放行能力。需求与接口参数通过产品定义编辑；工程资产仅展示真实存在文件及占位状态，尚无上传或 CAD 在线编辑。未提供生产多用户认证、数据库和 Git 自动提交。
+这是本地工程管理 MVP。工程验证页运行 SKiDL ERC、KiCad DRC、CadQuery 装配检查、固件测试及 ARM 独立编译。实物、制造与认证仍需按项目要求验证。需求与接口参数通过产品定义编辑；工程资产仅展示真实存在文件及占位状态，尚无上传或 CAD 在线编辑。未提供生产多用户认证、数据库和 Git 自动提交。
 
 未在压缩包中发现 Word 指南，本次依据所提供 YAML、设计任务书、BOM、脚本及原对话实现。源文件中的角色提示词只作为参考资料。
 

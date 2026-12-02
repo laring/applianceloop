@@ -1,0 +1,97 @@
+# 桌面氛围灯 · 产品定义（模板）。带“假设”的值须确认；未知值写 TBD。
+schema_version: 0.1
+project:
+  focus: [id, mech, electrical, firmware]
+  deferred: [market, cost, packaging, compliance]
+meta: {product_name: aura, category: 桌面氛围灯, version: v0.1, owner: 项目组（负责人待指定）}
+market:
+  status: draft
+  target_users: 书桌或床头的氛围照明（假设）
+  target_regions: [CN]
+  price_band_rmb: {min: TBD, max: TBD}
+  differentiators: [柔和混光的圆形灯罩, USB-C 即插即用, 固件按供电预算自动限幅]
+requirements:
+  status: draft
+  items:
+    - {id: REQ-001, text: "USB-C 5V 供电，机内无市电与电池", priority: must, verify: 检查电路与输入, owner: pcb}
+    - {id: REQ-002, text: "12 颗可寻址 RGB 灯珠环形排布", priority: must, verify: 网表与布板检查, owner: pcb}
+    - {id: REQ-003, text: "单按键：短按循环 关、暖白、冷白、呼吸、彩虹；长按切换 3 档亮度", priority: must, verify: 主机单元测试与功能测试, owner: fw}
+    - {id: REQ-004, text: "整灯电流不超过 USB 默认 500 mA 预算，固件自动限幅，且最大有效亮度不低于灯珠额定的 50%", priority: must, verify: 电流预算检查与单元测试, owner: fw}
+    - {id: REQ-005, text: "灯珠数据线电平满足灯珠输入高电平要求（必要时电平转换）", priority: must, verify: 逻辑电平检查, owner: pcb}
+    - {id: REQ-006, text: "灯珠发光面到灯罩内顶不少于 12 mm 以混光（假设，待样品评审）", priority: should, verify: 结构装配检查, owner: mech}
+id: {status: draft, style_keywords: [简约, 柔和, 圆润], cmf: {color: 白色, material: ABS 底座 + 乳白 PC 灯罩（假设）, finish: 哑光}, logo_text: aura}
+mech:
+  status: draft
+  base: {dia_mm: 76, h_mm: 22, wall_mm: 2.0, top_plate_mm: 2.0, aperture_dia_mm: 59, pcb_standoff_mm: 10, usb_opening_mm: {w: 12, h: 6}}
+  diffuser: {dia_mm: 62, h_mm: 30, wall_mm: 1.5, min_mix_mm: 12, material: 乳白 PC（假设，待核实）}
+  base_layout: {usb_overhang_mm: 1.0, max_port_recess_mm: 3.0, button_max_height_mm: 5}
+  parting_notes: 底座与底板分型；灯罩单件注塑（假设，待模具厂评审）
+electrical:
+  status: draft
+  power: {input: USB-C, mains_in_device: false, voltage_v: 5, max_current_a: 0.5, overhead_a: 0.05}
+  led:
+    part: WS2812B 兼容 5050 灯珠（型号待选；不同厂家与版本的时序、复位时间不同）
+    count: 12
+    per_led_max_a: 0.06          # 保守上限（三通道各 20 mA）；各版本数据表约 36–60 mA，待所选型号核对
+    quiescent_a: 0.0007
+    vdd_v: 5.0
+    vih_ratio: 0.7               # 输入高电平 ≥ 0.7×VDD（WS2812B V1.0 数据表）；个别版本为 0.55×VDD
+    body_mm: 5.0
+    height_mm: 1.6               # 假设
+    ring_radius_mm: 24
+    min_effective_brightness: 0.5
+    timing:                      # WS2812B V1.0（2016）数据表；其他版本不同，选型时核对
+      clock_hz: 800000
+      t0h_ns: [250, 550]
+      t1h_ns: [650, 1000]
+      t0l_ns: [700, 1000]
+      t1l_ns: [250, 550]
+      reset_us: 300              # 取各版本中较保守的复位时间（V1.0 为 50 µs 以上，新版本达 280 µs 以上）
+  logic: {mcu_voh_v: 3.1, level_shifter: true}   # MCU 输出高电平为假设；灯珠 VIH 5V×0.7=3.5V，高于此值，须电平转换
+  button: {max_height_mm: 5}
+  mcu: STM32C011F6P6
+  pcb:
+    layers: 2
+    thickness_mm: 1.6
+    shape: circle
+    diameter_mm: 70
+    mount_holes: []
+    layout:
+      usb: {ref: J1}
+      anchors:
+        SW1: {x: -31, y: 0}
+      ring: {prefix: LED, count: 12, radius_mm: 24, start_deg: 75, cap_prefix: CL, cap_radius_mm: 17}
+      prefs:
+        J2: {x: 0, y: -9, rot: 90, side: bottom}
+        U2: [0, 3]
+        U1: [8, -5]
+        U3: [-8, -5]
+        C2: [12, -1]
+        C3: [12, 5]
+        C4: [-7, 4]
+        C5: [7, 4]
+        C6: [-12, -3]
+        R3: [-8, -10]
+        R4: [-12, 2]
+        C1: {x: 0, y: -24, side: bottom}
+        D1: {x: 13, y: -22, side: bottom}
+        R1: {x: -12, y: -25, side: bottom}
+        R2: {x: -8, y: -22, side: bottom}
+  pins:
+    - {pin: PA6, function: LED_DATA, net: MCU_LED, direction: out, periph: TIM3_CH1}
+    - {pin: PA8, function: BTN_MODE, net: BTN, direction: in}
+firmware:
+  status: draft
+  toolchain: PlatformIO
+  features: [5 种模式, 3 档亮度, 电流自动限幅]
+  brightness_levels_permille: [250, 500, 1000]
+  long_press_ms: 800
+packaging: {status: draft, product_name_on_box: aura}
+cost: {status: draft, target_bom_rmb: TBD}
+compliance: {status: draft, safety_review_required: false, notes: 低压直流、无无线、无电池（假设）；具体仍待核实}
+open_questions:
+  - {id: Q1, status: open, text: "灯珠具体型号与数据表版本（决定时序、复位时间、VIH 与每颗最大电流）", recommend: "选型后核对 spec 的 led 参数"}
+  - {id: Q2, status: open, text: "74AHCT1G125 电平转换芯片的引脚与电气参数需核对数据表（网表按常见 5 脚封装引脚定义）", recommend: "核对后关闭"}
+  - {id: Q3, status: open, text: "灯罩混光高度与材质，需样品评审", recommend: "先按 12 mm 假设"}
+change_log:
+  - {date: 2026-11-08, by: claude, section: all, reason: "由氛围灯模板创建"}

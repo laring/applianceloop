@@ -1,0 +1,22 @@
+ref,symbol,value,footprint,status
+C1,C,10uF,Capacitor_SMD:C_0805_2012Metric,占位，待数据表核对
+C2,C,10uF,Capacitor_SMD:C_0805_2012Metric,占位，待数据表核对
+C3,C,1uF,Capacitor_SMD:C_0603_1608Metric,占位，待数据表核对
+C4,C,1uF,Capacitor_SMD:C_0603_1608Metric,占位，待数据表核对
+C5,C,100nF,Capacitor_SMD:C_0603_1608Metric,占位，待数据表核对
+C6,C,4.7uF,Capacitor_SMD:C_0805_2012Metric,占位，待数据表核对
+D1,D_TVS,TVS(单向，5V 轨，型号待选),Diode_SMD:D_SMB,占位，待数据表核对
+D2,LED,LED(颜色/Vf 待选),LED_SMD:LED_0603_1608Metric,占位，待数据表核对
+J1,USB_C_Receptacle_PowerOnly_6P,USB-C PowerOnly,Connector_USB:USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal,占位，待数据表核对
+J2,Conn_01x04,风扇接口(参考风扇引脚顺序),Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical,占位，待数据表核对
+J4,Conn_01x05,"SWD(3V3,SWDIO,SWCLK,NRST,GND)",Connector_PinHeader_2.54mm:PinHeader_1x05_P2.54mm_Vertical,占位，待数据表核对
+R1,R,5.1k,Resistor_SMD:R_0603_1608Metric,占位，待数据表核对
+R2,R,5.1k,Resistor_SMD:R_0603_1608Metric,占位，待数据表核对
+R3,R,100k,Resistor_SMD:R_0603_1608Metric,占位，待数据表核对
+R4,R,10k,Resistor_SMD:R_0603_1608Metric,占位，待数据表核对
+R5,R,100k(EN 高有效，默认下拉关断),Resistor_SMD:R_0603_1608Metric,占位，待数据表核对
+R6,R,330,Resistor_SMD:R_0603_1608Metric,占位，待数据表核对
+SW1,SW_Push,按键(型号待选),Button_Switch_SMD:SW_Push_1P1T_NO_CK_KMR2,占位，待数据表核对
+U1,TPS2051CDBV,TPS2051CDBV,Package_TO_SOT_SMD:SOT-23-5,占位，待数据表核对
+U2,AP2112K-3.3,AP2112K-3.3,Package_TO_SOT_SMD:SOT-23-5,占位，待数据表核对
+U3,STM32C011F6Px,STM32C011F6P6(暂定),Package_SO:TSSOP-20_4.4x6.5mm_P0.65mm,占位，待数据表核对

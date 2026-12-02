@@ -1,0 +1,12 @@
+# 氛围灯流水线：阶段顺序与覆盖项（命令里的 python 会换成当前解释器）
+stages:
+  - {name: tools}
+  - {name: spec}
+  - {name: timing}
+  - {name: pins}
+  - {name: netlist, cmd: [python, pcb/lamp_netlist.py]}
+  - {name: bom}
+  - {name: board}
+  - {name: assembly, cmd: [python, mech/lamp_assembly.py]}
+  - {name: fw-test}
+  - {name: fw-build}

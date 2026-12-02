@@ -1,0 +1,48 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>lit 垂直工程平台</title>
+<style>
+:root{--bg:#f6f7f9;--cd:#fff;--tx:#1b1f24;--mu:#5b6570;--bd:#e1e5ea;--ac:#2563eb;--ok:#16a34a;--wn:#b45309;--er:#dc2626;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1317;--cd:#171c22;--tx:#e6e9ed;--mu:#9aa5b1;--bd:#2a323b;--ac:#7aa7ff;--ok:#4ade80;--wn:#fbbf24;--er:#f87171;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1317;--cd:#171c22;--tx:#e6e9ed;--mu:#9aa5b1;--bd:#2a323b;--ac:#7aa7ff;--ok:#4ade80;--wn:#fbbf24;--er:#f87171;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.6 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--cd);z-index:10}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:11;background:var(--cd);border-bottom:1px solid var(--bd);padding:10px 16px}
+h1{font-size:17px;margin:0 0 6px}h1 small{color:var(--mu);font-weight:400;margin-left:8px}
+nav{display:flex;gap:4px;overflow-x:auto}nav a{padding:5px 12px;border-radius:16px;color:var(--mu);text-decoration:none;white-space:nowrap}nav a.on{background:var(--ac);color:#fff}
+button{margin-left:auto;background:none;border:1px solid var(--bd);color:var(--tx);border-radius:6px;padding:2px 8px;cursor:pointer}
+main{max-width:1000px;margin:0 auto;padding:16px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.c{background:var(--cd);border:1px solid var(--bd);border-radius:10px;padding:12px}.c b{display:block;font-size:20px}.c span{color:var(--mu);font-size:12px}
+h2{font-size:15px;margin:18px 0 8px}.tw{overflow-x:auto;background:var(--cd);border:1px solid var(--bd);border-radius:10px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--bd);vertical-align:top}th{color:var(--mu);font-weight:500;white-space:nowrap}tr:last-child td{border:0}
+.b{padding:1px 8px;border-radius:10px;font-size:12px;border:1px solid currentColor;white-space:nowrap}.ok{color:var(--ok)}.wn{color:var(--wn)}.er{color:var(--er)}.mu{color:var(--mu)}
+.f{width:100%;padding:7px 10px;margin-bottom:8px;border:1px solid var(--bd);border-radius:8px;background:var(--cd);color:var(--tx)}
+.flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.flow span{background:var(--cd);border:1px solid var(--bd);border-radius:8px;padding:6px 10px}.flow i{color:var(--mu)}
+img{max-width:100%;border:1px solid var(--bd);border-radius:10px;background:#fff}p.n{color:var(--mu);margin:6px 0}
+</style></head><body>
+<header><h1>lit 桌面风扇 · 垂直工程平台<small id="bt"></small></h1><div style="display:flex;gap:8px;align-items:center"><nav id="nav"></nav><button id="th" title="切换主题">◐</button></div></header>
+<main id="v"></main>
+<script>
+const D=/*DATA*/null;
+const $=(t,a,...c)=>{const e=document.createElement(t);for(const k in a||{})k==='class'?e.className=a[k]:k.startsWith('on')?e.addEventListener(k.slice(2),a[k]):e.setAttribute(k,a[k]);c.flat().forEach(x=>e.append(x instanceof Node?x:document.createTextNode(x==null?'':x)));return e};
+const bd=s=>$('span',{class:'b '+({PASS:'ok',WARN:'wn',FAIL:'er',SKIP:'mu',open:'wn',closed:'ok',deferred:'mu'}[s]||'mu')},s);
+const tb=(h,r)=>$('div',{class:'tw'},$('table',{},$('thead',{},$('tr',{},h.map(x=>$('th',{},x)))),$('tbody',{},r.map(x=>$('tr',{},x.map(c=>$('td',{},c)))))));
+const ft=(h,rows)=>{const box=$('div'),w=$('div');const draw=q=>{w.replaceChildren(tb(h,rows.filter(r=>!q||r.join(' ').toLowerCase().includes(q))))};box.append($('input',{class:'f',placeholder:'搜索…',oninput:e=>draw(e.target.value.toLowerCase())}),w);draw('');return box};
+const cards=a=>$('div',{class:'cards'},a.map(([k,v])=>$('div',{class:'c'},$('b',{},v),$('span',{},k))));
+const T={
+overview:()=>[cards(D.stats),$('h2',{},'整体框架'),$('div',{class:'flow'},['数据层 spec','生成层 CadQuery / SKiDL / HAL','验证层 自动门禁','反馈层 回流规则','编排层 Git·CI·AI'].flatMap((x,i)=>i?[$('i',{},'→'),$('span',{},x)]:[$('span',{},x)])),
+ $('h2',{},'流水线（点击行查看摘要）'),tb(['阶段','状态','耗时','摘要'],D.stages.map(s=>[s[0],bd(s[1]),s[2],s[3]])),
+ $('h2',{},'尚未验证'),$('ul',{},D.unverified.map(x=>$('li',{},x)))],
+spec:()=>[$('h2',{},'需求'),ft(['ID','需求','优先级','验证','责任'],D.reqs),$('h2',{},'待确认问题 / 决策'),ft(['编号','状态','内容'],D.qs.map(q=>[q[0],bd(q[1]),q[2]])),$('h2',{},'变更记录'),ft(['日期','范围','原因'],D.log)],
+circuit:()=>[$('h2',{},'板卡'),cards(D.board),$('img',{src:D.img,alt:'PCB 预览'}),$('p',{class:'n'},'红色顶层、蓝色底层、黄点过孔；虚线为底面器件。自动布线结果，仅作工程参考。'),$('h2',{},'MCU 引脚（STM32C011F6 TSSOP20）'),tb(['功能','网络','引脚','封装脚','方向','复用'],D.pins),$('h2',{},'BOM（由网表生成，价格暂缓）'),ft(['位号','料号','说明','封装','数量','状态'],D.bom)],
+mech:()=>[$('h2',{},'关键尺寸'),tb(['项','值'],D.mech),$('h2',{},'已被检查抓出并回流的问题'),tb(['问题','发现方式','结果'],D.loops)],
+fw:()=>[cards(D.fwstats),$('h2',{},'状态机'),tb(['状态','进入','输出'],D.fsm),$('p',{class:'n'},'档位占空比、过流去抖、极性等为占位假设，须实物验证。')],
+guide:()=>[$('h2',{},'开发路径'),tb(['阶段','做什么','门禁'],D.path),$('h2',{},'路线图'),$('ol',{},D.road.map(x=>$('li',{},x)))]};
+const names={overview:'总览',spec:'产品定义',circuit:'电路',mech:'结构',fw:'固件',guide:'指南'};
+const nav=document.getElementById('nav'),v=document.getElementById('v');
+const go=()=>{const k=T[location.hash.slice(1)]?location.hash.slice(1):'overview';nav.replaceChildren(...Object.keys(names).map(n=>$('a',{href:'#'+n,class:n===k?'on':''},names[n])));v.replaceChildren(...T[k]());scrollTo(0,0)};
+addEventListener('hashchange',go);document.getElementById('bt').textContent=D.built;
+document.getElementById('th').addEventListener('click',()=>{const r=document.documentElement;r.dataset.theme=(r.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'))==='dark'?'light':'dark'});
+go();
+</script></body></html>

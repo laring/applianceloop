@@ -1,0 +1,11 @@
+ref,mpn,description,package,qty,unit_cost_rmb,moq,rohs,source_url,status
+M1,TBD,5V 120mm 直流风扇（PWM+测速）,模组,1,0,0,unknown,,待询价
+U1,TBD,MCU,TBD,1,0,0,unknown,,待选型
+Q1,TBD,风扇驱动 MOSFET,TBD,1,0,0,unknown,,待选型
+J1,TBD,USB-C 受电接口,TBD,1,0,0,unknown,,待选型
+R_CC,TBD,CC 下拉电阻（2 个）,TBD,2,0,0,unknown,,待核对规范
+F1,TBD,过流保护（PTC 或限流芯片）,TBD,1,0,0,unknown,,待选型
+U2,TBD,3.3V 稳压器（若 MCU 需要）,TBD,1,0,0,unknown,,待确认
+D1,TBD,USB 端口 ESD/TVS,TBD,1,0,0,unknown,,待选型
+SW1,TBD,模式按键,TBD,1,0,0,unknown,,待选型
+LED1,TBD,状态指示灯,TBD,1,0,0,unknown,,待选型

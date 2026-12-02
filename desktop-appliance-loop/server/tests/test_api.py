@@ -1,0 +1,188 @@
+import os, tempfile, time
+os.environ["PLATFORM_DATA"] = tempfile.mkdtemp()
+from fastapi.testclient import TestClient
+from server import app as A
+
+c = TestClient(A.app)
+
+
+def mk(name="测试产品", tpl="blank"):
+    r = c.post("/api/products", json={"name": name, "template": tpl})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+def wait(rid, t=20):
+    for _ in range(t * 10):
+        r = c.get(f"/api/runs/{rid}").json()
+        if r["status"] in ("done", "failed"):
+            return r
+        time.sleep(0.1)
+    raise AssertionError("任务超时")
+
+
+def test_health_and_templates():
+    assert c.get("/api/health").json()["ok"]
+    assert {t["id"] for t in c.get("/api/templates").json()} >= {"lit-fan", "ambient-lamp", "blank"}
+
+
+def test_blank_flow_and_spec_validation():
+    pid = mk()
+    assert any(p["id"] == pid for p in c.get("/api/products").json())
+    assert c.put(f"/api/products/{pid}/spec", json={"spec": "a: [1"}).status_code == 400
+    assert c.put(f"/api/products/{pid}/spec", json={"spec": "- 1\n- 2"}).status_code == 400
+    r = c.post(f"/api/products/{pid}/runs", json={})
+    assert r.status_code == 202
+    res = wait(r.json()["id"])
+    assert res["status"] == "done" and {s["name"] for s in res["stages"]} >= {"parse", "requirements", "safety"}
+
+
+def test_safety_gate_fails_for_mains_without_review():
+    pid = mk("市电产品")
+    spec = "meta: {product_name: x}\nrequirements: {items: []}\nelectrical: {power: {mains_in_device: true}}\n"
+    c.put(f"/api/products/{pid}/spec", json={"spec": spec})
+    res = wait(c.post(f"/api/products/{pid}/runs", json={}).json()["id"])
+    assert res["status"] == "failed" and any(s["name"] == "safety" and s["status"] == "FAIL" for s in res["stages"])
+
+
+def test_unknown_stage_and_path_traversal():
+    pid = mk()
+    assert c.post(f"/api/products/{pid}/runs", json={"stages": ["rm -rf"]}).status_code == 400
+    assert c.get(f"/api/products/{pid}/files/../../meta.json").status_code in (404, 400)
+    assert c.get(f"/api/products/{pid}/files/%2e%2e/%2e%2e/meta.json").status_code in (404, 400)
+    assert c.get("/api/products/..%2f..%2fetc/spec").status_code == 404
+    assert c.get("/api/products/NOPE/spec").status_code == 404
+
+
+def test_only_one_active_run_per_product(monkeypatch):
+    pid = mk()
+    monkeypatch.setattr(A.EXEC, "submit", lambda *a, **k: None)      # 任务停在 queued
+    assert c.post(f"/api/products/{pid}/runs", json={}).status_code == 202
+    assert c.post(f"/api/products/{pid}/runs", json={}).status_code == 409
+    assert c.delete(f"/api/products/{pid}").status_code == 409
+
+
+def test_auth_token(monkeypatch):
+    monkeypatch.setattr(A, "TOKEN", "secret")
+    assert c.get("/api/products").status_code == 401
+    assert c.get("/api/products", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert c.get("/api/products", headers={"Authorization": "Bearer secret"}).status_code == 200
+    assert c.get("/api/health").status_code == 200
+
+
+def test_expand_dependencies():
+    assert A.expand(["assembly"]) == ["netlist", "board", "assembly"]
+    assert A.expand(["fw-build"]) == ["timing", "pins", "fw-build"]
+    assert A.expand(["fw-test"]) == ["timing", "fw-test"]
+
+
+def test_lamp_workspace_is_assembled_from_shared_and_specific_parts():
+    pid = mk("夜灯", "ambient-lamp")
+    ws = A.DATA / "products" / pid / "workspace"
+    assert (ws / "pipeline.yaml").exists() and (ws / "pcb/lamp_netlist.py").exists()          # 品类专属件
+    assert (ws / "pcb/build_board.py").exists() and (ws / "fw/data/stm32c011f6_tssop20.yaml").exists()   # 共享件
+    assert not (ws / "pcb/power_block.py").exists()                                           # 不带风扇专属件
+    assert "ring_radius_mm" in c.get(f"/api/products/{pid}/spec").json()["spec"]
+
+
+def test_stage_selection_and_artifacts_stay_with_their_run(tmp_path, monkeypatch):
+    pid = mk("风扇", "lit-fan")
+    assert c.post(f"/api/products/{pid}/runs", json={"stages": ["timing"]}).status_code == 400
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "run_all.py").write_text(
+        "import json, uuid\n"
+        "from pathlib import Path\n"
+        "for name in ('tools', 'pins'):\n"
+        "    if name == 'pins':\n"
+        "        Path('fw/include/board_pins.h').write_text(uuid.uuid4().hex)\n"
+        "    print('@@STAGE ' + json.dumps(dict(name=name, title=name, status='PASS', "
+        "seconds=0.1, summary='ok', log='tool output')))\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(A, "REPO", tmp_path)
+
+    def run_pins():
+        response = c.post(f"/api/products/{pid}/runs", json={"stages": ["pins"]})
+        assert response.status_code == 202
+        run = wait(response.json()["id"])
+        assert run["status"] == "done"
+        assert [s["name"] for s in run["stages"]] == ["tools", "pins"]
+        assert run["stages"][1]["log"] == "tool output"
+        artifact, = run["artifacts"]
+        assert artifact["stage"] == "pins"
+        return f"/api/runs/{run['id']}/files/{artifact['path']}"
+
+    first = run_pins()
+    old_content = c.get(first).text
+    second = run_pins()
+    assert c.get(second).text != old_content
+    assert c.get(first).text == old_content
+
+
+def test_question_records_persist_without_closing_open_spec_question():
+    fan = mk("选型表测试", "lit-fan")
+    lamp = mk("选型表隔离测试", "ambient-lamp")
+    fan_api = f"/api/products/{fan}"
+    lamp_api = f"/api/products/{lamp}"
+    original = c.get(fan_api + "/spec").json()["spec"]
+    item, = c.get(fan_api + "/questions").json()
+    assert item["id"] == "Q21" and item["values"] == {}
+    assert item["candidate"] == "Noctua NF-A9 5V PWM"
+
+    values = {"model": "用户录入型号", "startup_test": "样机待到货"}
+    assert c.put(fan_api + "/questions/Q21", json={"values": values}).json() == {"values": values}
+    assert c.get(fan_api + "/questions").json()[0]["values"] == values
+    assert c.get(fan_api + "/spec").json()["spec"] == original
+    assert c.put(fan_api + "/questions/Q21", json={"values": {"after": "未知字段"}}).status_code == 400
+    assert c.put(lamp_api + "/questions/Q21", json={"values": values}).status_code == 404
+    assert [q["id"] for q in c.get(lamp_api + "/questions").json()] == ["Q1", "Q2", "Q3"]
+
+
+def test_fan_question_confirmation_requires_real_records_and_updates_spec():
+    pid = mk("确认流程", "lit-fan")
+    path = f"/api/products/{pid}"
+    original = c.get(path + "/spec").json()["spec"]
+    item, = c.get(path + "/questions").json()
+    values = {field["key"]: field["reference"] for field in item["fields"]}
+    confirm = path + "/questions/Q21/confirm"
+    body = {"values": values, "confirmed_by": "核对人员", "verified": True, "revision": item["revision"]}
+    incomplete = c.post(confirm, json=body)
+    assert incomplete.status_code == 400 and "起转实测" in incomplete.json()["detail"]
+    values.update(pwm_test="测试副本 PWM 核对记录", startup_test="测试副本起转核对记录")
+    assert c.post(confirm, json={**body, "verified": False}).status_code == 400
+    assert c.get(path + "/spec").json()["spec"] == original
+
+    changed = original + "\n# 并行编辑保留\n"
+    assert c.put(path + "/spec", json={"spec": changed}).status_code == 200
+    assert c.post(confirm, json=body).status_code == 409
+    body["revision"] = c.get(path + "/questions").json()[0]["revision"]
+    confirmed = c.post(confirm, json=body)
+    assert confirmed.status_code == 200, confirmed.text
+    result = c.get(path + "/spec").json()["spec"]
+    original_doc = A.yaml.safe_load(original)
+    expected = next(q for q in original_doc["open_questions"] if q["id"] == "Q21")
+    before_confirmation = confirmed.json()["item"]["confirmation"]
+    expected.update(status="closed", confirmation=before_confirmation)
+    original_doc["electrical"]["load"]["fan"]["model"] = values["model"]
+    assert A.yaml.safe_load(result) == original_doc
+    assert result.endswith("\n# 并行编辑保留\n")
+    assert "# 关闭后将 status 改为 closed" in result
+    closed, = c.get(path + "/questions").json()
+    assert closed["confirmation"]["by"] == "核对人员" and closed["values"] == values
+    assert c.put(path + "/questions/Q21", json={"values": values}).status_code == 409
+
+
+def test_can_confirm_a_block_style_question_without_an_explicit_status():
+    pid = mk()
+    path = f"/api/products/{pid}"
+    source = "meta: {product_name: x}\nrequirements: {items: []}\nopen_questions:\n  - id: Q1\n    text: 核对 # 保留说明\n"
+    assert c.put(path + "/spec", json={"spec": source}).status_code == 200
+    item, = c.get(path + "/questions").json()
+    response = c.post(path + "/questions/Q1/confirm", json={
+        "values": {"result": "已核对", "source": "试验记录"}, "confirmed_by": "核对人员",
+        "verified": True, "revision": item["revision"],
+    })
+    assert response.status_code == 200, response.text
+    assert "# 保留说明" in response.json()["spec"]
+    assert A.yaml.safe_load(response.json()["spec"])["open_questions"][0]["status"] == "closed"

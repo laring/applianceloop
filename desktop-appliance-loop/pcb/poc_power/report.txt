@@ -1,0 +1,43 @@
+SKiDL ERC: 0 个错误, 1 个警告（已接受 1 个：FAULT_N 开漏接双向脚，有 R3 上拉）
+  未用 MCU 引脚 9 个已显式标为 NC：PB7, PC14, PC15, PA0, PA1, PA2, PA11, PA12, PB6；固件保持复位默认的模拟输入状态（待数据表核对）
+
+封装焊盘与符号引脚核对:
+  [ OK ] J1: USB_C_Receptacle_PowerOnly_6P ↔ USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal
+  [ OK ] R1: R ↔ R_0603_1608Metric
+  [ OK ] R2: R ↔ R_0603_1608Metric
+  [ OK ] D1: D_TVS ↔ D_SMB
+  [ OK ] C1: C ↔ C_0805_2012Metric
+  [ OK ] U1: TPS2051CDBV ↔ SOT-23-5
+  [ OK ] R3: R ↔ R_0603_1608Metric
+  [ OK ] C2: C ↔ C_0805_2012Metric
+  [ OK ] U2: AP2112K-3.3 ↔ SOT-23-5
+  [ OK ] C3: C ↔ C_0603_1608Metric
+  [ OK ] C4: C ↔ C_0603_1608Metric
+  [ OK ] J2: Conn_01x04 ↔ PinHeader_1x04_P2.54mm_Vertical
+  [ OK ] R4: R ↔ R_0603_1608Metric
+  [ OK ] U3: STM32C011F6Px ↔ TSSOP-20_4.4x6.5mm_P0.65mm
+  [ OK ] C5: C ↔ C_0603_1608Metric
+  [ OK ] C6: C ↔ C_0805_2012Metric
+  [ OK ] J4: Conn_01x05 ↔ PinHeader_1x05_P2.54mm_Vertical
+  [ OK ] SW1: SW_Push ↔ SW_Push_1P1T_NO_CK_KMR2
+  [ OK ] R6: R ↔ R_0603_1608Metric
+  [ OK ] D2: LED ↔ LED_0603_1608Metric
+  [ OK ] R5: R ↔ R_0603_1608Metric
+
+MCU 接线与 spec 引脚表交叉检查:
+  [ OK ] 脚13 PA6   → FAN_PWM  （符号引脚名 PA6）
+  [ OK ] 脚14 PA7   → FAN_TACH （符号引脚名 PA7）
+  [ OK ] 脚15 PA8   → BTN      （符号引脚名 PA8）
+  [ OK ] 脚10 PA3   → LED      （符号引脚名 PA3）
+  [ OK ] 脚12 PA5   → FAN_EN   （符号引脚名 PA5）
+  [ OK ] 脚11 PA4   → FAULT_N  （符号引脚名 PA4）
+
+U1 限流开关引脚功能与数据表（5 脚封装）核对:
+  [ OK ] 脚1 OUT
+  [ OK ] 脚2 GND
+  [ OK ] 脚3 FLT
+  [ OK ] 脚4 EN
+  [ OK ] 脚5 IN
+
+器件数: 21  网络数: 17
+结论: ERC 与封装核对通过；KiCad 原生 ERC 需在 KiCad ≥ 8 环境运行

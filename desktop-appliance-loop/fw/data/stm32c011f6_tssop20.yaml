@@ -1,0 +1,29 @@
+# STM32C011F6 TSSOP20 引脚与复用功能表
+# 来源：ST 数据表 DS13866（本文件按 Rev 3, Dec 2022 的 Table 12–19 整理）；
+#       定时器相关项已与 Zephyr hal_stm32 的 pinctrl 文件交叉核对（PA6/PA7/PA3）。
+# 注意：投板前须对照 st.com 上最新版数据表（目前至少已有 Rev 5）再核一遍。
+package: TSSOP20
+power: {VDD/VDDA: 4, VSS/VSSA: 5}
+reserved:                      # 本项目不得占用
+  PA13: SWDIO
+  PA14: SWCLK/BOOT0
+  PF2: NRST
+pins:
+  PB7:  {tssop: 1,  af: {0: USART1_RX, 1: TIM1_CH4, 2: TIM17_CH1N, 3: TIM3_CH4, 6: I2C1_SDA, 7: EVENTOUT, 9: USART2_CTS, 10: TIM16_CH1, 11: TIM3_CH1, 14: I2C1_SCL}}
+  PC14: {tssop: 2,  af: {0: USART1_TX, 1: TIM1_ETR, 2: TIM1_BKIN2, 8: IR_OUT, 9: USART2_RTS_DE_CK, 10: TIM17_CH1, 11: TIM3_CH2, 14: I2C1_SDA, 15: EVENTOUT}}
+  PC15: {tssop: 3,  af: {0: OSC32_EN, 1: OSC_EN, 2: TIM1_ETR, 3: TIM3_CH3}}
+  PF2:  {tssop: 6,  af: {0: MCO, 1: TIM1_CH4}}
+  PA0:  {tssop: 7,  af: {1: USART2_CTS, 2: TIM16_CH1, 4: USART1_TX, 5: TIM1_CH1}}
+  PA1:  {tssop: 8,  af: {0: SPI1_SCK, 1: USART2_RTS_DE_CK, 2: TIM17_CH1, 4: USART1_RX, 5: TIM1_CH2, 6: I2C1_SMBA, 7: EVENTOUT}}
+  PA2:  {tssop: 9,  af: {0: SPI1_MOSI, 1: USART2_TX, 2: TIM16_CH1N, 3: TIM3_ETR, 5: TIM1_CH3}}
+  PA3:  {tssop: 10, af: {1: USART2_RX, 2: TIM1_CH1N, 5: TIM1_CH4, 7: EVENTOUT}}
+  PA4:  {tssop: 11, af: {0: SPI1_NSS, 1: USART2_TX, 2: TIM1_CH2N, 4: TIM14_CH1, 5: TIM17_CH1N, 7: EVENTOUT}}
+  PA5:  {tssop: 12, af: {0: SPI1_SCK, 1: USART2_RX, 2: TIM1_CH3N, 5: TIM1_CH1, 7: EVENTOUT}}
+  PA6:  {tssop: 13, af: {0: SPI1_MISO, 1: TIM3_CH1, 2: TIM1_BKIN, 5: TIM16_CH1}}
+  PA7:  {tssop: 14, af: {0: SPI1_MOSI, 1: TIM3_CH2, 2: TIM1_CH1N, 4: TIM14_CH1, 5: TIM17_CH1}}
+  PA8:  {tssop: 15, af: {0: MCO, 1: USART2_TX, 2: TIM1_CH1, 7: EVENTOUT, 8: SPI1_NSS, 9: TIM1_CH2N, 10: TIM1_CH3N, 11: TIM3_CH3, 12: TIM3_CH4, 13: TIM14_CH1, 14: USART1_RX, 15: MCO2}}
+  PA11: {tssop: 16, note: "默认映射；可重映射为 PA9", af: {0: SPI1_MISO, 1: USART1_CTS, 2: TIM1_CH4, 5: TIM1_BKIN2}}
+  PA12: {tssop: 17, note: "默认映射；可重映射为 PA10", af: {0: SPI1_MOSI, 1: USART1_RTS_DE_CK, 2: TIM1_ETR, 5: I2S_CKIN}}
+  PA13: {tssop: 18, af: {0: SWDIO, 1: IR_OUT, 3: TIM3_ETR, 4: USART2_RX, 7: EVENTOUT}}
+  PA14: {tssop: 19, af: {0: SWCLK, 1: USART2_TX, 7: EVENTOUT, 8: SPI1_NSS, 9: USART2_RX, 10: TIM1_CH1, 11: MCO2, 12: USART1_RTS_DE_CK}}
+  PB6:  {tssop: 20, af: {0: USART1_TX, 1: TIM1_CH3, 2: TIM16_CH1N, 3: TIM3_CH3, 4: USART1_RTS_DE_CK, 5: USART1_CTS, 6: I2C1_SCL, 7: I2C1_SMBA, 8: SPI1_MOSI, 9: SPI1_MISO, 10: SPI1_SCK, 11: TIM1_CH2, 12: TIM3_CH1, 13: TIM3_CH2, 14: TIM16_BKIN, 15: TIM17_BKIN}}

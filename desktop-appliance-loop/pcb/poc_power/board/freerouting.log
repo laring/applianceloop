@@ -1,0 +1,96 @@
+2026-11-11 23:21:56.996 INFO   Freerouting v2.1.0 (build-date: 2025-04-12)
+2026-11-11 23:21:57.137 WARN   No default constructor found for field: currentLocale
+2026-11-11 23:21:57.142 INFO   Settings were loaded from freerouting.json
+2026-11-11 23:21:57.149 WARN   GUI is disabled and you don't have a console available, so the only feedback from Freerouting is in the log.
+2026-11-11 23:21:59.092 INFO   [6C9918\512466] Job '6C9918\512466' started at 2026-11-11T23:21:59.091523683Z
+2026-11-11 23:22:03.645 INFO   [6C9918\512466] Auto-router pass #1 on board 'e41e9870579cfbf5bbe212e4c52ea847' was completed in 4.08 seconds with the score of 891.45 (12 unrouted), using 2.65 CPU seconds and 580 MB memory.
+2026-11-11 23:22:05.318 INFO   [6C9918\512466] Auto-router pass #2 on board 'ee4d72b07f6600daf3e9a65179c9a54a' was completed in 1.55 seconds with the score of 969.46 (3 unrouted), using 5.61 CPU seconds and 985 MB memory.
+2026-11-11 23:22:05.850 INFO   [6C9918\512466] Auto-router pass #3 on board '5c8ce5b8b269fa10bc8d18711f524b31' was completed in 0.47 seconds with the score of 969.53 (3 unrouted), using 5.61 CPU seconds and 985 MB memory.
+2026-11-11 23:22:07.172 INFO   [6C9918\512466] Auto-router pass #4 on board '4598af7e0bdad9b787dafeff1cdc36fc' was completed in 1.28 seconds with the score of 971.10 (3 unrouted), using 9.71 CPU seconds and 1323 MB memory.
+2026-11-11 23:22:07.677 INFO   [6C9918\512466] Auto-router pass #5 on board 'aea0f30793a54c7cd4e46aeb05acbb94' was completed in 0.45 seconds with the score of 983.10 (1 unrouted), using 9.71 CPU seconds and 1323 MB memory.
+2026-11-11 23:22:07.839 INFO   [6C9918\512466] Auto-router pass #6 on board 'ac17350895ed9194816d9b97b25533ae' was completed in 0.12 seconds with the score of 989.52, using 9.71 CPU seconds and 1323 MB memory.
+2026-11-11 23:22:07.895 INFO   [6C9918\512466] Auto-router pass #7 on board 'f59c9d246dc0c3b47646a0ca2ee8ab2d' was completed in 0.01 seconds with the score of 989.52, using 9.71 CPU seconds and 1323 MB memory.
+{
+  "host": "KiCad's Pcbnew,7.0.11+dfsg-1build4",
+  "unit": "mm",
+  "board": {
+    "bounding_box": {
+      "x": 1251.0,
+      "y": -799.0,
+      "width": 749.0,
+      "height": -1201.0
+    },
+    "size": {
+      "x": 0.0,
+      "y": 0.0,
+      "width": 502.0,
+      "height": 402.0
+    }
+  },
+  "layers": {
+    "total_count": 2,
+    "signal_count": 2
+  },
+  "items": {
+    "total_count": 443,
+    "trace_count": 107,
+    "via_count": 10,
+    "conduction_area_count": 0,
+    "drill_item_count": 81,
+    "pin_count": 0,
+    "component_count": 240,
+    "other_count": 5
+  },
+  "components": {
+    "total_count": 23
+  },
+  "pads": {
+    "total_count": 81
+  },
+  "nets": {
+    "total_count": 26,
+    "class_count": 2
+  },
+  "connections": {
+    "maximum_count": 172,
+    "incomplete_count": 0
+  },
+  "traces": {
+    "total_count": 107,
+    "total_segment_count": 219,
+    "total_length": 5589.01,
+    "total_weighted_length": 1.9400494E7,
+    "average_length": 52.233738,
+    "total_vertical_length": 2211.268,
+    "total_horizontal_length": 1448.809,
+    "total_angled_length": 1438.4198
+  },
+  "bends": {
+    "total_count": 112,
+    "90_degree_count": 0,
+    "45_degree_count": 112,
+    "other_angle_count": 0
+  },
+  "vias": {
+    "total_count": 10,
+    "through_hole_count": 10,
+    "blind_count": 0,
+    "buried_count": 0
+  },
+  "clearance_violations": {
+    "total_count": 0
+  }
+}
+java.util.concurrent.CompletionException: java.lang.NullPointerException: Cannot invoke "com.google.gson.JsonElement.getAsString()" because the return value of "com.google.gson.JsonObject.get(String)" is null
+	at java.base/java.util.concurrent.CompletableFuture.encodeThrowable(CompletableFuture.java:315)
+	at java.base/java.util.concurrent.CompletableFuture.completeThrowable(CompletableFuture.java:320)
+	at java.base/java.util.concurrent.CompletableFuture$UniAccept.tryFire(CompletableFuture.java:722)
+	at java.base/java.util.concurrent.CompletableFuture.postComplete(CompletableFuture.java:510)
+	at java.base/java.util.concurrent.CompletableFuture.postFire(CompletableFuture.java:614)
+	at java.base/java.util.concurrent.CompletableFuture$UniWhenComplete.tryFire(CompletableFuture.java:844)
+	at java.base/java.util.concurrent.CompletableFuture$Completion.run(CompletableFuture.java:482)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: java.lang.NullPointerException: Cannot invoke "com.google.gson.JsonElement.getAsString()" because the return value of "com.google.gson.JsonObject.get(String)" is null
+	at app.freerouting.management.VersionChecker.processResponse(VersionChecker.java:47)
+	at java.base/java.util.concurrent.CompletableFuture$UniAccept.tryFire(CompletableFuture.java:718)
+	... 5 more

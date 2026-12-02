@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VPES · 垂直产品工程开发系统</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f5f6;color:#172d38;font:15px system-ui}aside{position:fixed;width:230px;background:#122d37;color:#b8cbd1;height:100vh;padding:32px 22px}h2{color:white;letter-spacing:3px}aside button{display:block;width:100%;text-align:left;margin:10px 0;background:transparent;color:inherit}button{border:0;padding:12px 18px;border-radius:7px;background:#087f79;color:white;cursor:pointer}button:hover{filter:brightness(1.15)}main{margin-left:230px;padding:35px 45px;max-width:1500px}header{display:flex;justify-content:space-between;align-items:center}h1{font-size:30px}small{color:#66818b}.banner{background:#fff5df;border:1px solid #efdfb9;padding:15px;border-radius:8px;margin:24px 0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{background:white;padding:24px;border:1px solid #dce5e8;border-radius:10px;margin-bottom:15px}.status{font-size:12px;background:#e6f3ef;color:#087265;padding:5px 9px;border-radius:4px}.失败{background:#ffe9e3;color:#a33}.待验证,.未接入{background:#fff1d8;color:#8d651b}textarea{width:100%;height:540px;background:#122d37;color:#d0ede4;border:0;padding:20px;font:14px monospace;border-radius:8px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:15px;border-bottom:1px solid #edf0f1}select{padding:8px}#message{color:#b43;white-space:pre-wrap}a{color:#087f79}.muted{color:#78909a}@media(max-width:800px){aside{position:static;width:auto;height:auto}aside button{display:inline;width:auto}main{margin:0;padding:20px}.grid{grid-template-columns:1fr}}</style>
+<style>
+[hidden]{display:none!important}
+#workspace-nav{height:46px;background:#102c35;color:#fff;display:flex;align-items:center;gap:9px;padding:0 18px;font-size:14px}
+#workspace-nav a{color:#d8ecec;text-decoration:none;border-radius:6px;padding:5px 10px;white-space:nowrap}
+#workspace-nav a[aria-current="page"]{background:#29615f;color:white;font-weight:650}
+#workspace-nav .standalone{margin-left:auto}
+#engineering-frame{display:block;border:0;width:100%;height:calc(100dvh - 46px);background:#f2f6f6}
+#engine-message{padding:9px 16px;background:#fff3d9}
+#engine-message a{color:#076d65}
+@media(min-width:801px){#parameter-page aside{top:46px;height:calc(100vh - 46px)}}
+</style>
+<nav id="workspace-nav" aria-label="工作台模式">
+ <a href="#engineering" id="mode-engineering">工程验证</a>
+ <a href="#parameters" id="mode-parameters">参数与反馈</a>
+ <a class="standalone" href="http://127.0.0.1:8000/" target="_blank" rel="noopener">单独打开验证台 ↗</a>
+</nav>
+<div id="engineering-page">
+ <p id="engine-message" hidden>工程服务连接较慢。<a href="http://127.0.0.1:8000/">重新打开工程验证台</a></p>
+ <iframe id="engineering-frame" title="多项目工程验证工作台" src="http://127.0.0.1:8000/"></iframe>
+</div>
+<div id="parameter-page" hidden>
+<aside><h2>VPES<span style="color:#47c6b0"> /</span></h2><small>垂直产品工程开发系统<br>VERSION 0.2</small><hr><div id="nav"></div><p style="margin-top:60px">一个核心 · 四个机制</p><small>统一定义 → 接口契约<br>阶段门禁 → 反馈回流</small></aside><main><header><div><small>工作空间 / 桌面小家电 / 试点项目</small><h1>lit 桌面风扇 <small>工程工作台</small></h1></div><button onclick="act('/api/check')">▶ 运行参数检查</button></header><div class="banner">真实参数规则检查与工程工具验证分别记录。KiCad、CAD、固件工具尚未接入；规则通过不代表实物、制造或认证通过。</div><p id="message" role="alert"></p><div id="view"></div></main></div>
+<script>
+const engineeringMode = document.querySelector('#mode-engineering');
+const parameterMode = document.querySelector('#mode-parameters');
+function renderMode() {
+  const parameters = location.hash === '#parameters';
+  document.querySelector('#engineering-page').hidden = parameters;
+  document.querySelector('#parameter-page').hidden = !parameters;
+  engineeringMode.setAttribute('aria-current', parameters ? 'false' : 'page');
+  parameterMode.setAttribute('aria-current', parameters ? 'page' : 'false');
+}
+const engineMessage = document.querySelector('#engine-message');
+const startup = setTimeout(() => { engineMessage.hidden = false; }, 4500);
+window.addEventListener('message', event => {
+  if (event.origin === 'http://127.0.0.1:8000' && event.data === 'vpes-ready') {
+    clearTimeout(startup);
+    engineMessage.hidden = true;
+  }
+});
+window.addEventListener('hashchange', renderMode);
+renderMode();
+</script>
+<script>
+let s,page='总览';const tabs=['总览','产品定义','需求清单','接口契约','阶段门禁','反馈问题','工程文件 / 版本'];const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const badge=v=>`<span class="status ${esc(v)}">${esc(v)}</span>`;const results=()=>s.runs[0]?.results||[];
+async function act(url,data={}){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,revision:s.revision})});const v=await r.json();if(!r.ok)throw Error(v.error);s=v;render();document.querySelector('#message').textContent='操作已保存';}catch(e){document.querySelector('#message').textContent=e.message}}
+function render(){document.querySelector('#nav').innerHTML=tabs.map(t=>`<button onclick="page='${t}';render()" style="${page===t?'background:#28505a;color:white':''}">${t}</button>`).join('');let html='';const stale=s.runs[0]&&s.runs[0].revision!==s.revision;
+if(page==='总览')html=`<div class="grid"><div class="card"><small>单一数据源</small><h1>R${s.revision}</h1>产品定义修订</div><div class="card"><small>反馈回流</small><h1>${s.issues.filter(i=>i.status!=='已关闭').length}</h1>待处理 / 处理中</div><div class="card"><small>工程验证</small><h1>未放行</h1>真实工具与人工评审待完成</div></div><div class="card"><h3>最小闭环操作</h3><p>编辑产品定义 → 保存新修订 → 运行参数检查 → 跟踪回流问题 → 修改并重检。</p><p>试验：将 electrical.pcb.size_mm.l 改为 80，触发机电包络失败；恢复为 50 并重检，问题自动关闭。</p><p>报价为 0 表示待询价，不能据此判定 BOM 达标。</p></div>`;
+if(page==='产品定义')html=`<div class="card"><h3>产品定义 / YAML · JSON</h3><p>支持完整 YAML 或 JSON 对象；保存将创建修订并使旧检查过期。原始假设仍需人工确认。</p><textarea id="source" spellcheck="false" aria-label="产品定义">${esc(s.source)}</textarea><p><button onclick="act('/api/spec',{source:document.querySelector('#source').value})">保存新修订</button> <button onclick="download()">导出当前定义</button></p></div>`;
+if(page==='需求清单')html=`<div class="card"><h3>需求 ID 管理</h3><p>在产品定义 requirements.items 中维护 ID、责任专业及验证方法。保存时检查唯一性。</p><button onclick="page='产品定义';render()">编辑需求与验证方法</button><pre style="white-space:pre-wrap">${esc(s.source.slice(s.source.indexOf('requirements:'),s.source.indexOf('\nid:')))}</pre></div>`;
+if(page==='接口契约')html=`<div class="card"><h3>跨专业接口确认</h3><p>确认仅对当前定义修订有效；更改定义后需重新确认。</p><table>${s.contracts.map((c,i)=>`<tr><td>${esc(c.name)}</td><td>${esc(c.owner)}</td><td>${badge(c.revision===s.revision?c.status:'待确认')}</td><td><button onclick="act('/api/contract',{index:${i},status:'已确认'})">确认 R${s.revision}</button></td></tr>`).join('')}</table><p>外形 / CMF：id、mech；PCB / 安装孔：electrical.pcb；引脚：electrical.pins；品牌：meta、packaging。</p></div>`;
+if(page==='阶段门禁')html=`<h3>检查记录 ${stale?'· 已过期，需重新运行':''}</h3><div class="grid">${results().map(r=>`<div class="card">${badge(stale?'待重检':r.status)}<h3>${esc(r.title)}</h3><small>${esc(r.mode)} · R${r.revision}</small><p>${esc(r.detail)}</p><small>人工评审：待评审</small></div>`).join('')||'尚无检查，请运行参数检查'}</div>`;
+if(page==='反馈问题')html=`<div class="card"><h3>问题回流</h3><p>规则问题在重检通过后自动关闭；处理中不等于验证通过。</p><table><tr><th>ID / 问题</th><th>回流专业</th><th>状态</th></tr>${s.issues.map(i=>`<tr><td>${esc(i.id)} · ${esc(i.title)}<p class="muted">${esc(i.detail)}</p></td><td>${esc(i.owner)}</td><td>${i.status==='已关闭'?badge(i.status):`<select onchange="act('/api/issue',{id:'${i.id}',status:this.value})">${['待处理','处理中'].map(x=>`<option ${i.status===x?'selected':''}>${x}</option>`).join('')}</select>`}</td></tr>`).join('')}</table></div>`;
+if(page==='工程文件 / 版本')html=`<div class="card"><h3>工程资产状态</h3><table>${[['spec/product.yaml','已导入 · 当前 R'+s.revision],['spec/bom.csv','已导入 · 待询价'],['id/design_brief.md','原始设计任务书'],['mech / pcb / fw / pack','仅目录占位，无真实工程产物']].map(v=>`<tr><td>${v[0]}</td><td>${v[1]}</td></tr>`).join('')}</table><h3>产品定义历史</h3>${s.history.map(h=>`<p>R${h.revision} · 快照已保留于 state.json</p>`).join('')||'尚无历史修订'}<p>原始工程位于相邻 desktop-appliance-loop 目录。当前 Web 修订与 Git 提交独立，不伪造 Git 版本。</p></div>`;document.querySelector('#view').innerHTML=html;}
+function download(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s.source],{type:'text/yaml'}));a.download='product-r'+s.revision+'.yaml';a.click();URL.revokeObjectURL(a.href)}fetch('/api/state').then(r=>r.json()).then(v=>{s=v;render()}).catch(e=>document.querySelector('#message').textContent=e.message);
+</script></html>

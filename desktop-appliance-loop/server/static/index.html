@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VPES · 工程验证</title>
+  <link rel="stylesheet" href="./workbench.css">
+  <script defer src="./workbench.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="mark" aria-hidden="true">V</span><div><strong>VPES</strong><small>产品工程工作台</small></div></div>
+      <div class="project-heading"><h2>我的项目</h2><button id="new-project" class="new-button" disabled>＋ 新建</button></div>
+      <label class="search"><span class="magnifier" aria-hidden="true"></span><input id="filter" type="search" aria-label="搜索项目" placeholder="搜索项目"></label>
+      <div id="projects" class="project-list" aria-label="项目列表"><p class="sidebar-note">正在加载项目…</p></div>
+      <details id="tools" class="tool-panel">
+        <summary><span id="connection-dot" class="health-dot"></span><span id="connection">正在检查工程工具…</span></summary>
+        <div id="tool-list"></div>
+      </details>
+    </aside>
+    <main>
+      <div class="topbar"><span>项目工作区 <span aria-hidden="true">/</span> 工程验证</span><button id="token-button" class="quiet" hidden>访问令牌</button></div>
+      <div class="main-content">
+        <p id="notice" class="notice" role="status" hidden></p>
+        <section id="empty" class="empty-state"><h1>工程验证</h1><p id="empty-text">正在连接项目工作区…</p></section>
+        <div id="project-content" hidden>
+          <header class="project-header">
+            <div><span id="project-type" class="type-label"></span><h1 id="project-name"></h1><p id="project-description"></p></div>
+            <button id="run-all" class="primary">运行全部阶段</button>
+          </header>
+          <nav id="tabs" class="tabs" aria-label="项目视图">
+            <button data-tab="flow" aria-pressed="true">验证流程</button>
+            <button data-tab="definition" aria-pressed="false">产品定义</button>
+            <button data-tab="questions" aria-pressed="false">待确认</button>
+            <button data-tab="history" aria-pressed="false">任务记录</button>
+          </nav>
+          <section id="flow">
+            <div class="run-overview">
+              <div class="run-heading"><div><h2>阶段进度</h2><p id="run-caption"></p></div><span id="run-status" class="badge"></span></div>
+              <progress id="progress" max="1" value="0" aria-label="阶段完成进度"></progress>
+              <div id="counts" class="counts"></div>
+            </div>
+            <div class="flow-layout">
+              <div><div class="section-heading"><h2>验证阶段</h2><span>选择阶段查看结果</span></div><div id="stages" class="stage-list"></div></div>
+              <section id="detail" class="detail" aria-label="验证阶段详情"></section>
+            </div>
+          </section>
+          <section id="definition" class="panel" hidden>
+            <div class="section-heading"><h2>产品定义</h2><button id="save-spec" class="primary">保存定义</button></div>
+            <label class="editor-label" for="spec">product.yaml</label>
+            <textarea id="spec" spellcheck="false"></textarea>
+          </section>
+          <section id="questions" class="panel" hidden>
+            <div class="section-heading"><h2>待确认项</h2></div>
+            <div id="question-list"></div>
+          </section>
+          <section id="history" class="panel" hidden>
+            <div class="section-heading"><h2>任务记录</h2></div>
+            <div id="runs"></div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+  <dialog id="project-dialog">
+    <form id="create-form">
+      <h2>新建项目</h2>
+      <label>项目名称<input name="name" maxlength="60" required></label>
+      <label>工程模板<select name="template" required></select></label>
+      <p id="create-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="project-dialog">取消</button><button id="create-project" class="primary">创建项目</button></div>
+    </form>
+  </dialog>
+  <dialog id="token-dialog">
+    <form id="token-form">
+      <h2>访问令牌</h2>
+      <label>工程后端令牌<input type="password" name="token" autocomplete="off"></label>
+      <div class="dialog-actions"><button type="button" class="secondary" data-close="token-dialog">取消</button><button class="primary">连接</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

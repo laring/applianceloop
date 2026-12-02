@@ -1,0 +1,27 @@
+### Footprint positions - created on Wed Nov 11 23:22:09 2026 ###
+### Printed by KiCad version 7.0.11+dfsg-1build4
+## Unit = mm, Angle = deg.
+## Side : All
+# Ref     Val                            Package                                                      PosX       PosY       Rot  Side
+J2        风扇接口(参考风扇引脚顺序)  PinHeader_1x04_P2.54mm_Vertical                           88.0000   -84.5000   90.0000  bottom
+J4        SWD(3V3,SWDIO,SWCLK,NRST,GND)  PinHeader_1x05_P2.54mm_Vertical                          112.0000   -84.5000   90.0000  bottom
+C1        10uF                           C_0805_2012Metric                                         95.3420  -103.0603    0.0000  top
+C2        10uF                           C_0805_2012Metric                                        112.0000  -102.0000    0.0000  top
+C3        1uF                            C_0603_1608Metric                                         86.0000  -102.0000    0.0000  top
+C4        1uF                            C_0603_1608Metric                                         96.0000   -98.0000    0.0000  top
+C5        100nF                          C_0603_1608Metric                                         96.5905   -91.4870    0.0000  top
+C6        4.7uF                          C_0805_2012Metric                                         92.7010   -91.2500    0.0000  top
+D1        TVS(单向，5V_轨，型号待选)  D_SMB                                                     92.0000  -107.0000    0.0000  top
+D2        LED(颜色/Vf_待选)          LED_0603_1608Metric                                       86.0000  -109.0000    0.0000  top
+J1        USB-C_PowerOnly                USB_C_Receptacle_GCT_USB4125-xx-x_6P_TopMnt_Horizontal   100.0000  -117.0750    0.0000  top
+R1        5.1k                           R_0603_1608Metric                                         95.2340  -110.6428    0.0000  top
+R2        5.1k                           R_0603_1608Metric                                        104.0000  -110.0000    0.0000  top
+R3        100k                           R_0603_1608Metric                                        110.0000   -98.0000    0.0000  top
+R4        10k                            R_0603_1608Metric                                        111.0000   -93.0000    0.0000  top
+R5        100k(EN_高有效，默认下拉关断)  R_0603_1608Metric                                        115.0000   -92.0000    0.0000  top
+R6        330                            R_0603_1608Metric                                         86.0000  -105.0000    0.0000  top
+SW1       按键(型号待选)           SW_Push_1P1T_NO_CK_KMR2                                  114.0000  -109.0000    0.0000  top
+U1        TPS2051CDBV                    SOT-23-5                                                 107.0000  -103.0000    0.0000  top
+U2        AP2112K-3.3                    SOT-23-5                                                  91.0000   -99.0000    0.0000  top
+U3        STM32C011F6P6(暂定)          TSSOP-20_4.4x6.5mm_P0.65mm                               103.0000   -95.0000    0.0000  top
+## End
