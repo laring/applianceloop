@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""由网表（pcb/poc_power/circuit.json）自动生成 spec/bom.csv，并加入外部风扇。
-料号来自 pcb/mpn_map.yaml（只含已核实项），价格暂缓（成本阶段暂缓，填 0）。
+"""由网表（pcb/poc_power/circuit.json）与产品定义生成 spec/bom.csv。
+料号来自 pcb/mpn_map.yaml 或产品定义，价格暂缓（填 0）。
 用法: python scripts/sync_bom.py
 """
 import csv
@@ -33,10 +33,18 @@ if fan:
                  f"{fan['size_mm']}mm 5V 4线风扇，满速电流 {fan['current_max_a']} A", "模组", 1, 0, 0, "unknown", "",
                  "参考型号（Q21：量产型号另行选定）"])
 
+external_parts = spec["electrical"].get("external_parts", [])
+for component in external_parts:
+    rows.append([component["ref"], component.get("mpn") or "TBD", component["description"],
+                 component.get("package", "整机部件"), component.get("qty", 1),
+                 0, 0, "unknown", component.get("source", ""), component["status"]])
+
 with open(ROOT / "spec/bom.csv", "w", newline="", encoding="utf-8") as f:
     w = csv.writer(f)
     w.writerow(["ref", "mpn", "description", "package", "qty", "unit_cost_rmb", "moq", "rohs", "source_url", "status"])
     w.writerows(rows)
 n_parts = sum(r[4] for r in rows)
 n_tbd = sum(1 for r in rows if r[1] == "TBD")
-print(f"BOM: {len(rows)} 行，{n_parts} 件；料号已确认 {len(rows) - n_tbd - (1 if fan else 0)} 行，待选型 {n_tbd} 行，外部风扇 {1 if fan else 0} 行")
+fan_count = int(bool(fan))
+print(f"BOM: {len(rows)} 行，{n_parts} 件，料号已录入 {len(rows) - n_tbd - fan_count} 行，"
+      f"待选型 {n_tbd} 行，外部部件 {len(external_parts) + fan_count} 行")

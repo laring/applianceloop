@@ -1,0 +1,140 @@
+schema_version: 0.1
+project:
+  focus: [electrical, mech, firmware, compliance]
+  deferred: [market, cost, packaging]
+meta: {product_name: 桌面加湿器, category: 桌面加湿器, version: v0.1, owner: 待指定}
+requirements:
+  status: draft
+  items:
+    - {id: HUM-01, text: "USB-C 仅取 5 V，识别到至少 1.5 A 声明才允许出雾", priority: must, verify: "两种插头方向、默认/1.5/3 A 与运行中降档", owner: 电气}
+    - {id: HUM-02, text: "配套 108 kHz 雾化模块由主控经 UART 控制，掉线切断 5 V", priority: must, verify: "主机单元测试及样机故障注入", owner: 固件}
+    - {id: HUM-03, text: "外贴电容电极隔箱检测，缺水、传感器失效、水箱移除均关雾化支路", priority: must, verify: "液位标定与湿干循环", owner: 电气}
+    - {id: HUM-04, text: "独立常开浮子联锁直接禁止雾化供电，传感器无标定时禁止出雾", priority: must, verify: "联锁断线、低水位及未标定固件", owner: 系统}
+    - {id: HUM-05, text: "水箱与电路侧置分隔，排水背离主板和 USB 口，雾化线和接头不可触及", priority: must, verify: "CAD 检查及整机泄漏、冷凝、倾倒、可触及性试验", owner: 结构}
+    - {id: HUM-06, text: "上电默认关闭，故障后须重新按键，连续运行最长 10 分钟供样机试验", priority: must, verify: "上电、复位、断电恢复及故障时序试验", owner: 固件}
+id: {status: draft, style_keywords: [桌面, 可拆水箱, 水电分腔], logo_text: 桌面加湿器}
+mech:
+  status: draft
+  tank: {outer_mm: [62, 60, 96], wall_mm: 2.0, max_fill_z_mm: 77, minimum_level_z_mm: 15}
+  enclosure: {size_mm: [140, 68, 104], wall_mm: 2.5, partition_mm: 3.0, dry_floor_mm: 4, dry_roof_z_mm: 26, board_bottom_z_mm: 7}
+  base_layout: {usb_overhang_mm: 1.0}
+  notes: 侧置可拆水箱、外露底盘排水口、独立干腔，按概念尺寸建模。密封圈、棉芯、浮子及排水样机待验证。
+electrical:
+  status: draft
+  power: {input: USB-C, mains_in_device: false, voltage_v: 5, max_current_a: 1.5, overhead_a: 0.08, cc_controller: TUSB320LAIRWBR, requires_cc_advertisement: true}
+  atomizer:
+    part: BM52D5021-1
+    voltage_range_v: [4.5, 5.5]
+    steady_typ_a_5v: 0.4
+    steady_max_a_5v: 0.42
+    steady_max_a_5v5: 0.47
+    startup_peak_a: null
+    minimum_vbus_v: null
+    driver_hz: 108000
+    uart_baud: 9600
+    source: https://www.bestmodulescorp.com.cn/zh/bm52d5021-1.html
+  load_switch:
+    part: TPS25200DRVR
+    current_limit_resistor_ohm: 121000
+    tolerance: 0.01
+    source: https://www.ti.com/lit/ds/symlink/tps25200.pdf
+  level:
+    part: FDC1004DGSR
+    technique: external_capacitive
+    independent_float_interlock: true
+    capdac_steps: [0, 0]
+    dry_max_delta_ff: null
+    wet_min_delta_ff: null
+    minimum_margin_ff: 500
+    source: https://www.ti.com/tool/TIDA-00317
+  external_parts:
+    - {ref: M1, mpn: BM52D5021-1, description: 成套驱动板与配套 108 kHz 微孔雾化片, status: 样机候选, source: "https://www.bestmodulescorp.com.cn/zh/bm52d5021-1.html"}
+    - {ref: S1, description: 水箱外贴感应片与屏蔽层, status: 工程图及实测待确认}
+    - {ref: S2, description: 常开磁浮子和干区簧片触点, status: 装配及安全水位待确认}
+  mcu: STM32C011F6P6
+  button: {max_height_mm: 5}
+  pcb:
+    layers: 2
+    size_mm: {l: 62, w: 52}
+    front_chamfer_mm: 4
+    thickness_mm: 1.6
+    routing_mm:
+      track: 0.18
+      clearance: 0.14
+      via: 0.65
+      drill: 0.3
+      power_track: 0.30
+      power_nets: [VBUS, ATOM_5V]
+      solid_ground: true
+      reference_layer: fab
+      native_session: true
+      optimize: false
+    mount_holes: [{x: -26, y: 21, d: 2.7}, {x: 26, y: 21, d: 2.7}]
+    heights_mm: {JST_XH: 8.3}
+    layout:
+      usb: {ref: J1}
+      anchors:
+        SW1: {x: 22, y: -12}
+      prefs:
+        U1: [-12, -15]
+        U2: [3, -3]
+        U3: [0, -15]
+        U4: [-15, 6]
+        U5: [15, 4]
+        U6: [12, 13]
+        U7: [11, 1]
+        U8: [-13, -4]
+        J2: {x: 20, y: 0, rot: 90}
+        J3: [-4, 17]
+        J4: [-23, 14]
+        J5: [10, 22]
+        D1: [10, -21]
+        C1: [5, -22]
+        C2: [-12, -21]
+        C3: [-7, -15]
+        C4: [4, 2]
+        C5: [7, 3]
+        C6: [-4, -22]
+        C7: [-18, 6]
+        C8: [12, 4]
+        C9: [14, 8]
+        C10: [10, 12]
+        C11: [11, 17]
+        C12: [9, 3]
+        C13: [-13, -1]
+        R1: {x: 0.3, y: -19.2, rot: 90}
+        R2: [-5, -9]
+        R3: [-8, -9]
+        R4: [17, 5]
+        R5: [16, 0]
+        R6: [-2, 12]
+        R7: [-13, -7]
+        R8: [23, 7]
+        R9: [5, 19]
+        R10: [20, -16]
+        D2: [22, -19]
+  pins:
+    - {pin: PA2, function: ATOMIZER_TX, net: ATOM_TX, direction: out, periph: USART2_TX}
+    - {pin: PA3, function: ATOMIZER_RX, net: ATOM_RX, direction: in, periph: USART2_RX}
+    - {pin: PB6, function: SENSOR_SCL, net: SCL, direction: bidir, periph: I2C1_SCL}
+    - {pin: PB7, function: SENSOR_SDA, net: SDA, direction: bidir, periph: I2C1_SDA}
+    - {pin: PA4, function: ATOMIZER_ENABLE, net: ARM, direction: out}
+    - {pin: PA5, function: SUPPLY_FAULT, net: FAULT_N, direction: in}
+    - {pin: PA6, function: FLOAT_WET, net: FLOAT_OK, direction: in}
+    - {pin: PA8, function: START_STOP, net: BTN, direction: in}
+    - {pin: PA7, function: RUN_INDICATOR, net: STATUS_LED, direction: out}
+firmware: {status: draft, toolchain: STM32 HAL 独立构建, max_run_ms: 600000}
+sourcing:
+  atomizer_drive: https://www.bestmodulescorp.com.cn/zh/amfile/file/download/file/509/product/1137/
+  usb_cc: https://www.ti.com/lit/ds/symlink/tusb320lai.pdf
+  level_converter: https://www.ti.com/lit/ds/symlink/fdc1004.pdf
+compliance:
+  status: draft
+  safety_review_required: true
+  reference: https://webstore.iec.ch/en/publication/70384
+open_questions:
+  - {id: QH01, status: open, text: "实测电源、满档与启动电流，确认 TPS25200 门限及 USB-C 降档切断。", recommend: "电气负责人填写实测波形和测试条件，更新 electrical.atomizer.startup_peak_a。"}
+  - {id: QH02, status: open, text: "标定最低水位与空箱挂水的电容分界，并验证取箱、断线、浮子与干棉芯。", recommend: "电气与固件实测后把干态最大差值和安全湿态最小差值填进 electrical.level。"}
+  - {id: QH03, status: open, text: "验证溢水、冷凝、倾倒、拆装及高频驱动端防触及。", recommend: "结构与安全负责人上传样机记录后署名。"}
+  - {id: QH04, status: open, text: "核对模块线序、样机出雾量、连续工作温升、料号与合规路线。", recommend: "系统负责人依据样机和实验室评审填写。"}
+change_log: []

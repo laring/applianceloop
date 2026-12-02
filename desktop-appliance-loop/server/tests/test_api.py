@@ -1,4 +1,4 @@
-import os, tempfile, time
+import os, subprocess, sys, tempfile, time
 os.environ["PLATFORM_DATA"] = tempfile.mkdtemp()
 from fastapi.testclient import TestClient
 from server import app as A
@@ -83,6 +83,89 @@ def test_lamp_workspace_is_assembled_from_shared_and_specific_parts():
     assert (ws / "pcb/build_board.py").exists() and (ws / "fw/data/stm32c011f6_tssop20.yaml").exists()   # 共享件
     assert not (ws / "pcb/power_block.py").exists()                                           # 不带风扇专属件
     assert "ring_radius_mm" in c.get(f"/api/products/{pid}/spec").json()["spec"]
+
+
+def test_humidifier_pipeline_keeps_its_dependencies_and_review_fields(monkeypatch):
+    pid = mk("加湿器验收", "desktop-humidifier")
+    ws = A.DATA / "products" / pid / "workspace"
+    assert (ws / "pcb/humidifier_netlist.py").is_file()
+    assert (ws / "mech/humidifier_assembly.py").is_file()
+    assert not (ws / "pcb/power_block.py").exists()
+    prefix = f"/api/products/{pid}"
+    spec = c.get(prefix + "/spec").json()["spec"]
+    assert "dry_max_delta_ff: null" in spec and "wet_min_delta_ff: null" in spec
+    items = c.get(prefix + "/questions").json()
+    assert [q["id"] for q in items] == ["QH01", "QH02", "QH03", "QH04"]
+    assert {f["key"] for f in items[1]["fields"]} == {
+        "dry_max_delta_ff", "wet_min_delta_ff", "disconnect_test", "source",
+    }
+    monkeypatch.setattr(A.EXEC, "submit", lambda *args: None)
+    response = c.post(prefix + "/runs", json={"stages": ["assembly"]})
+    assert response.status_code == 202
+    result = response.json()
+    assert [stage["name"] for stage in result["stages"]] == ["tools", "spec", "pins", "netlist", "board", "assembly"]
+    assert result["only"] == ["spec", "pins", "netlist", "board", "assembly"]
+
+
+def test_humidifier_reviews_write_validated_numbers_and_keep_history():
+    pid = mk("加湿器实测回归", "desktop-humidifier")
+    ws = A.DATA / "products" / pid / "workspace"
+    prefix = f"/api/products/{pid}"
+    original = A.yaml.safe_load(c.get(prefix + "/spec").json()["spec"])
+    old_review = {"by": "历史核对人", "at": "2026-01-01T12:00:00", "values": {"source": "仅文字记录"}}
+    for question in original["open_questions"]:
+        question.update(status="closed", confirmation={**old_review, "values": dict(old_review["values"])})
+    old_spec = A.yaml.safe_dump(original, allow_unicode=True, sort_keys=False)
+    assert c.put(prefix + "/spec", json={"spec": old_spec}).status_code == 200
+
+    def verify_script(name):
+        result = subprocess.run(
+            [sys.executable, f"scripts/{name}.py"], cwd=ws, capture_output=True,
+            encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"},
+        )
+        assert result.returncode == 0, result.stderr or result.stdout
+        return result.stdout
+
+    def confirm(qid, values):
+        item = next(row for row in c.get(prefix + "/questions").json() if row["id"] == qid)
+        return c.post(prefix + f"/questions/{qid}/confirm", json={
+            "values": values, "verified": True, "confirmed_by": "测试核对人", "revision": item["revision"],
+        })
+
+    questions = c.get(prefix + "/questions").json()
+    assert all(q["confirmation"] is None and q["history"] == [old_review] for q in questions[:2])
+    assert all(q["confirmation"] == old_review for q in questions[2:])
+    assert "0 FAIL, 2 WARN" in verify_script("check_spec")
+    assert "QH01、QH02" in verify_script("qualification")
+    header = ws / "fw/include/humidifier_config.h"
+    assert "HUM_LEVEL_CALIBRATED 0" in header.read_text()
+
+    power = {"startup_peak_a": "0.62", "minimum_vbus_v": "4.85", "power_test": "测试夹具",
+             "cc_test": "测试夹具", "source": "合成试验记录"}
+    assert confirm("QH01", {**power, "startup_peak_a": "5v"}).status_code == 400
+    assert confirm("QH01", {**power, "minimum_vbus_v": "4.2"}).status_code == 400
+    level = {"dry_max_delta_ff": "2000", "wet_min_delta_ff": "3200",
+             "disconnect_test": "测试夹具", "source": "合成试验记录"}
+    assert confirm("QH02", {**level, "wet_min_delta_ff": "2200"}).status_code == 400
+    assert c.get(prefix + "/spec").json()["spec"] == old_spec
+
+    for qid, values in (("QH01", power), ("QH02", level)):
+        response = confirm(qid, values)
+        assert response.status_code == 200, response.text
+        assert response.json()["item"]["history"] == [old_review]
+    confirmed = A.yaml.safe_load(c.get(prefix + "/spec").json()["spec"])
+    assert confirmed["electrical"]["atomizer"]["startup_peak_a"] == 0.62
+    assert confirmed["electrical"]["atomizer"]["minimum_vbus_v"] == 4.85
+    assert confirmed["electrical"]["level"]["dry_max_delta_ff"] == 2000
+    assert confirmed["open_questions"][1]["confirmation_history"] == [old_review]
+    assert "0 FAIL, 0 WARN" in verify_script("check_spec")
+    assert "[WARN]" not in verify_script("qualification")
+    assert "HUM_WET_THRESHOLD_FF (2600)" in header.read_text()
+
+    confirmed["electrical"]["level"]["capdac_steps"] = [1, 0]
+    assert c.put(prefix + "/spec", json={"spec": A.yaml.safe_dump(confirmed)}).status_code == 200
+    assert "QH02" in verify_script("check_spec")
+    assert "HUM_LEVEL_CALIBRATED 0" in header.read_text()
 
 
 def test_stage_selection_and_artifacts_stay_with_their_run(tmp_path, monkeypatch):

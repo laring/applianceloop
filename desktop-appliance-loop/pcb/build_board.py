@@ -9,6 +9,7 @@
 坐标: 局部坐标原点在 PCB 中心，x 向右、y 向后（前缘为负）；KiCad 板坐标 = (100 + x, 100 - y)
 说明: 摆放与布线为自动结果，仅作工程参考，须经 DRC 与人工评审。
 """
+import hashlib
 import json
 import math
 import os
@@ -74,13 +75,29 @@ else:
 outline_k = [K(x, y) for x, y in outline_local]
 
 board = pcbnew.BOARD()
-ds = board.GetDesignSettings()
-try:
-    nc = ds.m_NetSettings.m_DefaultNetClass
-    nc.SetTrackWidth(FromMM(0.3)); nc.SetClearance(FromMM(0.2))
-    nc.SetViaDiameter(FromMM(0.8)); nc.SetViaDrill(FromMM(0.4))
-except Exception as e:                       # 不同版本 API 差异，失败时退回默认规则
-    print("警告: 未能设置默认网络类规则:", e)
+rules = pcb.get("routing_mm", {})
+track_mm, clearance_mm = rules.get("track", 0.3), rules.get("clearance", 0.2)
+via_mm, drill_mm = rules.get("via", 0.8), rules.get("drill", 0.4)
+power_nets = rules.get("power_nets", [])
+
+
+def set_routing_classes(target):
+    settings = target.GetDesignSettings().m_NetSettings
+    signal = settings.m_DefaultNetClass
+    signal.SetTrackWidth(FromMM(track_mm))
+    signal.SetClearance(FromMM(clearance_mm))
+    signal.SetViaDiameter(FromMM(via_mm))
+    signal.SetViaDrill(FromMM(drill_mm))
+    if power_nets:
+        power = pcbnew.NETCLASS("Power")
+        power.SetTrackWidth(FromMM(rules["power_track"]))
+        power.SetClearance(FromMM(clearance_mm))
+        power.SetViaDiameter(FromMM(via_mm))
+        power.SetViaDrill(FromMM(drill_mm))
+        settings.SetNetclass("Power", power)
+        for name in power_nets:
+            settings.SetNetclassPatternAssignment(name, "Power")
+        settings.RecomputeEffectiveNetclasses()
 
 for i in range(len(outline_k)):
     a, b = outline_k[i], outline_k[(i + 1) % len(outline_k)]
@@ -275,11 +292,42 @@ print(f"摆放完成：{len(fps)} 个器件，{len(holes)} 个安装孔")
 
 OUT.mkdir(parents=True, exist_ok=True)
 pcb_path = OUT / "lit_board.kicad_pcb"
+if rules:
+    # KiCad CLI reads the job's .kicad_pro, rather than the Python object's defaults.
+    default_class = {"name": "Default", "track_width": track_mm, "clearance": clearance_mm,
+                     "via_diameter": via_mm, "via_drill": drill_mm}
+    classes = [default_class]
+    if power_nets:
+        classes.append({**default_class, "name": "Power", "track_width": rules["power_track"]})
+    project = {
+        "meta": {"filename": pcb_path.with_suffix(".kicad_pro").name, "version": 1},
+        "board": {"design_settings": {"rules": {"min_track_width": track_mm,
+                                                "min_clearance": clearance_mm,
+                                                "min_through_hole_diameter": drill_mm}}},
+        "net_settings": {"meta": {"version": 3}, "classes": classes,
+                         "netclass_patterns": [{"pattern": net, "netclass": "Power"} for net in power_nets]},
+    }
+    pcb_path.with_suffix(".kicad_pro").write_text(json.dumps(project, indent=2) + "\n", encoding="utf-8")
+    if rules.get("reference_layer") == "fab":
+        for fp in fps.values():
+            fp.Reference().SetLayer(pcbnew.B_Fab if fp.IsFlipped() else pcbnew.F_Fab)
 board.BuildConnectivity()
 pcbnew.SaveBoard(str(pcb_path), board)
+placement = pcb_path.read_bytes()
 # 重新载入：从文件载入的板子带有工程设置，铺地填充才不会崩溃（KiCad 7 的已知限制）
-board = pcbnew.LoadBoard(str(pcb_path))
-fps = {fp.GetReference(): fp for fp in board.GetFootprints() if not fp.GetReference().startswith("H")}
+def load_placement():
+    pcb_path.write_bytes(placement)
+    placed = pcbnew.LoadBoard(str(pcb_path))
+    try:
+        set_routing_classes(placed)
+    except (AttributeError, TypeError) as e:
+        if rules:
+            raise
+        print("警告: 未能设置默认网络类规则:", e)
+    return placed
+
+
+board = load_placement()
 
 report = []
 
@@ -314,10 +362,10 @@ def import_ses(brd, ses_path):
             x, y = mm(m.group(1)), -mm(m.group(2))
             v.SetPosition(V(x, y))
             v.SetViaType(pcbnew.VIATYPE_THROUGH)
-            v.SetWidth(FromMM(0.8)); v.SetDrill(FromMM(0.4))
+            v.SetWidth(FromMM(via_mm)); v.SetDrill(FromMM(drill_mm))
             v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu); v.SetNet(net)
             brd.Add(v)
-            via_list.append((x, y, 0.4, net.GetNetCode()))
+            via_list.append((x, y, via_mm / 2, net.GetNetCode()))
 
     def dist_pt_seg(p, a_, b_):
         dx, dy = b_[0] - a_[0], b_[1] - a_[1]
@@ -378,7 +426,7 @@ def fill_zone_and_drc():
     z.SetLayer(pcbnew.B_Cu)
     z.SetNet(gnd)
     z.SetMinThickness(FromMM(0.25))
-    z.SetPadConnection(pcbnew.ZONE_CONNECTION_THERMAL)
+    z.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL if rules.get("solid_ground") else pcbnew.ZONE_CONNECTION_THERMAL)
     ol = z.Outline()
     ol.NewOutline()
     for x, y in outline_k:
@@ -388,25 +436,77 @@ def fill_zone_and_drc():
     board.BuildConnectivity()
     pcbnew.SaveBoard(str(pcb_path), board)
     drc_path = OUT / "drc_report.txt"
-    pcbnew.WriteDRCReport(board, str(drc_path), pcbnew.EDA_UNITS_MILLIMETRES, True)
+    if rules:
+        subprocess.run(["kicad-cli", "pcb", "drc", "--severity-all", "--output", str(drc_path), str(pcb_path)],
+                       capture_output=True, text=True, check=True)
+    else:
+        pcbnew.WriteDRCReport(board, str(drc_path), pcbnew.EDA_UNITS_MILLIMETRES, True)
     txt = drc_path.read_text(encoding="utf-8", errors="ignore")
     types = collections.Counter(re.findall(r"^\[(\w+)\]:", txt, re.M))
     return (sum(v for k, v in types.items() if k not in ("lib_footprint_issues", "unconnected_items")),
             types.get("unconnected_items", 0), types.get("lib_footprint_issues", 0))
 
 
+def design_digest():
+    components = []
+    for fp in sorted(board.GetFootprints(), key=lambda item: item.GetReference()):
+        pads = sorted([
+            (p.GetName(), p.GetNetname(), p.GetPosition().x, p.GetPosition().y,
+             p.GetSize().x, p.GetSize().y, p.GetDrillSize().x, p.GetDrillSize().y, int(p.GetShape()))
+            for p in fp.Pads()
+        ])
+        footprint_id = fp.GetFPID()
+        components.append((fp.GetReference(), fp.GetValue(), str(footprint_id.GetLibNickname()),
+                           str(footprint_id.GetLibItemName()), fp.IsFlipped(), fp.GetOrientationDegrees(), pads))
+    data = json.dumps([pcb, outline_local, components], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+def apply_route(session_path):
+    if rules.get("native_session"):
+        if not pcbnew.ImportSpecctraSES(board, str(session_path)):
+            raise RuntimeError("KiCad 原生 SES 导入失败")
+        imported = list(board.GetTracks())
+        vias = sum(track.Type() == pcbnew.PCB_VIA_T for track in imported)
+        wires = len(imported) - vias
+        log(f"KiCad 原生导入: {wires} 段走线，{vias} 个过孔")
+    else:
+        wires, vias, removed = import_ses(board, session_path)
+        log(f"导入布线结果: {wires} 段走线，{vias} 个过孔（清理冗余/悬空走线 {removed} 段）")
+    return wires > 0
+
+
 routed = False
 unconnected = viol = lib_warn = None
 if not NO_ROUTE:
     dsn, ses = OUT / "lit_board.dsn", OUT / "lit_board.ses"
-    if not JAR.exists():
+    pinned = ROOT / "pcb/reference_route.ses"
+    signature = pinned.with_suffix(".sha256")
+    validated = False
+    if pinned.is_file() and signature.is_file():
+        if design_digest() == signature.read_text(encoding="ascii").strip():
+            try:
+                routed = apply_route(pinned)
+                viol, unconnected, lib_warn = fill_zone_and_drc()
+                validated = routed and viol == 0 and unconnected == 0
+            except Exception as error:
+                log(f"已验证布线基线无法导入: {error}")
+            if validated:
+                log("已使用同一设计的布线基线，本次重新铺地并通过 KiCad DRC")
+            else:
+                log("布线基线未通过本次 DRC，转入重新布线")
+                board = load_placement()
+                routed = False
+                unconnected = viol = lib_warn = None
+        else:
+            log("布线设计已变化，转入重新布线")
+    if not validated and not JAR.exists():
         log(f"[WARN] 未找到 Freerouting（{JAR}），跳过自动布线")
-    else:
+    elif not validated:
+        best_attempt = None
         for attempt in range(1, 4):
-            for t in list(board.GetTracks()):               # 每次重试前清空上次的走线与铺地
-                board.Remove(t)
-            for z_ in list(board.Zones()):
-                board.Remove(z_)
+            if attempt > 1:
+                board = load_placement()
             if not pcbnew.ExportSpecctraDSN(board, str(dsn)):
                 log("[FAIL] 导出 DSN 失败")
                 break
@@ -414,6 +514,8 @@ if not NO_ROUTE:
                 ses.unlink()
             log(f"运行 Freerouting（第 {attempt} 次）…")
             cmd = ["java", "-Djava.awt.headless=true", "-jar", str(JAR), "-de", str(dsn), "-do", str(ses), "-mp", "40"]
+            if rules.get("optimize") is False:
+                cmd.extend(["-mt", "0"])
             try:
                 r = subprocess.run(cmd, capture_output=True, text=True, timeout=280,
                                    env={**os.environ, "FREEROUTING__GUI__ENABLED": "false"})
@@ -424,9 +526,7 @@ if not NO_ROUTE:
                 log("[WARN] Freerouting 未产生布线结果，详见 freerouting.log")
                 continue
             try:
-                w, v_, rem = import_ses(board, ses)
-                log(f"导入布线结果: {w} 段走线，{v_} 个过孔（清理冗余/悬空走线 {rem} 段）")
-                routed = w > 0
+                routed = apply_route(ses)
             except Exception as e:
                 log(f"[FAIL] 导入布线结果失败: {e}")
                 continue
@@ -437,8 +537,19 @@ if not NO_ROUTE:
                 break
             if viol == 0 and unconnected == 0:
                 break
+            score = (unconnected, viol)
+            if best_attempt is None or score < best_attempt[0]:
+                best_attempt = (score, lib_warn, routed, pcb_path.read_bytes(),
+                                (OUT / "drc_report.txt").read_bytes())
             log(f"本次结果未达标（违规 {viol}，未连接 {unconnected}），重试")
+        if best_attempt and (viol != 0 or unconnected != 0):
+            (unconnected, viol), lib_warn, routed, saved_board, saved_report = best_attempt
+            pcb_path.write_bytes(saved_board)
+            (OUT / "drc_report.txt").write_bytes(saved_report)
+            board = pcbnew.LoadBoard(str(pcb_path))
 else:
+    if rules:
+        log(f"布线设计 SHA256: {design_digest()}")
     try:
         viol, unconnected, lib_warn = fill_zone_and_drc()
     except Exception as e:
@@ -456,21 +567,35 @@ def cli(*args):
 
 
 gdir, ddir = OUT / "gerber", OUT / "drill"
-gdir.mkdir(exist_ok=True); ddir.mkdir(exist_ok=True)
-for name, args in [("Gerber", ["gerbers", "--output", str(gdir), str(pcb_path)]),
-                   ("钻孔", ["drill", "--output", str(ddir) + "/", str(pcb_path)]),
-                   ("坐标", ["pos", "--output", str(OUT / "lit_board.pos"), "--units", "mm", "--side", "both", str(pcb_path)]),
-                   ("STEP", ["step", "--output", str(OUT / "lit_board.step"), "--board-only", "--force", str(pcb_path)])]:
-    ok, msg = cli(*args)
-    log(f"导出 {name}: {'成功' if ok else '失败 ' + msg}")
-
-import zipfile
-with zipfile.ZipFile(OUT / "lit_fab.zip", "w", zipfile.ZIP_DEFLATED) as zf:      # 可直接提交板厂的 Gerber + 钻孔
-    for d_ in (gdir, ddir):
-        for f_ in sorted(d_.glob("*")):
-            zf.write(f_, f_.name)
+fab = OUT / "lit_fab.zip"
+fab.unlink(missing_ok=True)
+verified = routed and viol == 0 and unconnected == 0
+exports_ok = False
+if verified:
+    gdir.mkdir(exist_ok=True)
+    ddir.mkdir(exist_ok=True)
+    exports_ok = True
+    for name, args in [
+        ("Gerber", ["gerbers", "--output", str(gdir), str(pcb_path)]),
+        ("钻孔", ["drill", "--output", str(ddir) + "/", str(pcb_path)]),
+        ("坐标", ["pos", "--output", str(OUT / "lit_board.pos"), "--units", "mm", "--side", "both", str(pcb_path)]),
+        ("STEP", ["step", "--output", str(OUT / "lit_board.step"), "--board-only", "--force", str(pcb_path)]),
+    ]:
+        ok, msg = cli(*args)
+        exports_ok &= ok
+        log(f"导出 {name}: {'成功' if ok else '失败 ' + msg}")
+    if exports_ok:
+        import zipfile
+        with zipfile.ZipFile(fab, "w", zipfile.ZIP_DEFLATED) as zf:
+            for directory in (gdir, ddir):
+                for file in sorted(directory.iterdir()):
+                    if file.is_file():
+                        zf.write(file, file.name)
+else:
+    log("布线或 DRC 未通过，保留诊断数据，未生成制造包")
 
 # ---------- 布局 JSON（供结构检查）----------
+fps = {fp.GetReference(): fp for fp in board.GetFootprints() if not fp.GetReference().startswith("H")}
 layout = {"outline_local": outline_local, "parts": []}
 for ref, fp in list(fps.items()):
     bb = bbox_mm(fp)
@@ -514,7 +639,7 @@ try:
 except Exception as e:
     log(f"[WARN] 预览图生成失败: {e}")
 
-(OUT.parent / "board_report.txt").write_text("\n".join(report), encoding="utf-8")
-ok = routed and (viol in (0, None)) and (unconnected in (0, None))
+ok = verified and exports_ok
 log("结论: " + ("布线完成且 DRC 通过" if ok else "未达标，见上方信息"))
+(OUT.parent / "board_report.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
 sys.exit(0 if ok else 1)

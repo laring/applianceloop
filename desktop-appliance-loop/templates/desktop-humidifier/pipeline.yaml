@@ -1,0 +1,11 @@
+stages:
+  - {name: tools}
+  - {name: spec}
+  - {name: pins}
+  - {name: netlist, cmd: [python, pcb/humidifier_netlist.py], depends: [spec, pins]}
+  - {name: bom}
+  - {name: board}
+  - {name: assembly, cmd: [python, mech/humidifier_assembly.py]}
+  - {name: fw-test, depends: [spec]}
+  - {name: fw-build, cmd: [sh, fw/tools/arm_build_check.sh, i2c, uart], depends: [spec, pins]}
+  - {name: qualification, cmd: [python, scripts/qualification.py]}

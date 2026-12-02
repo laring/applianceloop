@@ -33,6 +33,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from scripts.humidifier_measurements import MEASUREMENTS, measurements_confirmed, parse_measurements
+
 REPO = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("PLATFORM_DATA", REPO / "server" / "data")).resolve()
 TOKEN = os.environ.get("PLATFORM_TOKEN", "")
@@ -47,35 +49,41 @@ TEMPLATES = {
                 "desc": "完整自动化流水线：检查 → 引脚 → 网表 → BOM → 布板 → 结构装配 → 固件测试与编译"},
     "ambient-lamp": {"name": "桌面氛围灯（USB 5V、环形 LED，含 PCB 与固件）", "runner": "run_all", "overlay": "ambient-lamp",
                      "desc": "完整自动化流水线：spec 检查 → 灯珠时序与电流预算 → 引脚 → 网表 → BOM → 圆形板布板 → 灯罩结构装配 → 固件测试与编译"},
+    "desktop-humidifier": {"name": "桌面加湿器（USB-C 5V、外贴液位检测）",
+                           "runner": "run_all", "overlay": "desktop-humidifier",
+                           "desc": "雾化电源与缺水保护、控制板、湿干分腔、固件及样机验证"},
     "blank": {"name": "空白产品（仅 spec 检查）", "runner": "generic",
               "desc": "只做 spec 结构与需求检查；其余阶段需要为该品类编写生成器后才能自动化"},
 }
-ALL_STAGES = ["spec", "timing", "pins", "netlist", "bom", "board", "assembly", "skeleton", "fw-test", "fw-build"]
+ALL_STAGES = ["spec", "timing", "pins", "netlist", "bom", "board", "assembly", "skeleton", "fw-test", "fw-build", "qualification"]
 DEPS = {"bom": ["netlist"], "board": ["netlist"], "assembly": ["netlist", "board"], "fw-test": ["timing"], "fw-build": ["pins", "timing"]}
 STAGE_NAMES = {
     "tools": "外部工具准备", "spec": "产品定义检查", "timing": "灯珠时序与电流预算换算",
     "pins": "引脚校验与头文件生成", "netlist": "SKiDL 网表与 ERC", "bom": "BOM 同步",
     "board": "自动布板（摆放、布线、DRC、Gerber）", "assembly": "结构装配检查（真实布板）",
     "skeleton": "整机骨架包络检查", "fw-test": "固件主机单元测试", "fw-build": "固件 ARM 独立编译",
+    "qualification": "样机验证与放行条件",
 }
 GENERIC_NAMES = {
     "parse": "YAML 解析", "structure": "必需章节", "requirements": "需求清单",
     "locked": "锁定章节无 TBD", "safety": "市电安规评审标记", "questions": "待确认问题",
 }
 STAGE_ARTIFACTS = {
+    "spec": ["fw/include/humidifier_config.h"],
     "timing": ["fw/include/lamp_config.h"],
     "pins": ["fw/include/board_pins.h"],
     "netlist": ["pcb/poc_power/*.net", "pcb/poc_power/report.txt", "pcb/poc_power/circuit.json"],
     "bom": ["spec/bom.csv"],
     "board": ["pcb/poc_power/board_preview.png", "pcb/poc_power/board_report.txt",
               "pcb/poc_power/board/drc_report.txt", "pcb/poc_power/board/*.kicad_pcb",
-              "pcb/poc_power/board/*.step", "pcb/poc_power/board/*.zip"],
+              "pcb/poc_power/board/*.step", "pcb/poc_power/board/*.zip", "pcb/poc_power/board/*.kicad_pro"],
     "assembly": ["mech/*.png", "mech/*.step"],
     "skeleton": ["mech/*skeleton*.step"],
     "fw-build": [".tmp/fw_build/lit.elf"],
+    "qualification": ["reports/humidifier_qualification.md"],
     "report": ["reports/run_all_report.md"],
 }
-ALLOWED_EXT = {".md", ".txt", ".png", ".zip", ".step", ".kicad_pcb", ".csv", ".yaml", ".h", ".json", ".net", ".elf"}
+ALLOWED_EXT = {".md", ".txt", ".png", ".zip", ".step", ".kicad_pcb", ".kicad_pro", ".csv", ".yaml", ".h", ".json", ".net", ".elf"}
 PID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 
 app = FastAPI(title="垂直工程平台", version="0.1")
@@ -199,15 +207,19 @@ def templates():
              "stages": stages_for(k)} for k, v in TEMPLATES.items()]
 
 
-def stages_for(template, workspace=None):
-    if TEMPLATES[template]["runner"] == "generic":
-        return [{"name": k, "title": v} for k, v in GENERIC_NAMES.items()]
+def stage_manifest(template, workspace=None):
     manifest = (workspace / "pipeline.yaml") if workspace else (
         REPO / "templates" / template / "pipeline.yaml")
     if manifest.is_file():
-        return [{"name": row["name"], "title": row.get("title", STAGE_NAMES[row["name"]])}
-                for row in yaml.safe_load(manifest.read_text(encoding="utf-8"))["stages"]]
-    return [{"name": k, "title": v} for k, v in STAGE_NAMES.items() if k != "timing"]
+        return yaml.safe_load(manifest.read_text(encoding="utf-8"))["stages"]
+    return [{"name": name} for name in STAGE_NAMES if name not in ("timing", "qualification")]
+
+
+def stages_for(template, workspace=None):
+    if TEMPLATES[template]["runner"] == "generic":
+        return [{"name": k, "title": v} for k, v in GENERIC_NAMES.items()]
+    return [{"name": row["name"], "title": row.get("title", STAGE_NAMES[row["name"]])}
+            for row in stage_manifest(template, workspace)]
 
 
 @app.post("/api/products", status_code=201, dependencies=[Depends(auth)])
@@ -303,6 +315,16 @@ FAN_QUESTIONS = [
     ["pwm_test", "PWM 电平及极性实测", ""],
     ["startup_test", "低档 40% 占空比起转实测", ""],
 ]
+HUMIDIFIER_QUESTIONS = {
+    "QH01": [["power_test", "稳态电流与测量工况", ""],
+             ["cc_test", "两种插头方向及降档断电", ""], ["source", "波形或报告编号", ""]],
+    "QH02": [["disconnect_test", "挂水、取箱、断线、浮子和干棉芯测试", ""],
+             ["source", "标定记录或报告编号", ""]],
+    "QH03": [["leak_test", "溢水、倾倒、冷凝和拆装检查", ""],
+             ["guard_test", "干腔及高频驱动端防触及结果", ""], ["source", "试验报告编号", ""]],
+    "QH04": [["result", "配件线序、雾量、温升、噪声和合规评审结论", ""],
+             ["source", "试验报告和评审记录", ""]],
+}
 
 
 def spec_revision(source):
@@ -316,15 +338,33 @@ def review_items(source, template):
     for question in questions if isinstance(questions, list) else ():
         if not isinstance(question, dict) or not isinstance(question.get("id"), str):
             continue
+        qid = question["id"]
+        measured = template == "desktop-humidifier" and qid in MEASUREMENTS
         closed = question.get("status") == "closed"
         confirmation = question.get("confirmation")
-        if question.get("status") == "deferred" or (closed and not isinstance(confirmation, dict)):
+        if measured:
+            closed = measurements_confirmed(spec, question)
+        elif question.get("status") == "deferred" or (closed and not isinstance(confirmation, dict)):
             continue
-        fan_review = template == "lit-fan" and question["id"] == "Q21"
-        fields = FAN_QUESTIONS if fan_review else [["result", "核对结果", ""], ["source", "依据或实测记录", ""]]
+        fan_review = template == "lit-fan" and qid == "Q21"
+        fields = [["result", "核对结果", ""], ["source", "依据或实测记录", ""]]
+        if fan_review:
+            fields = FAN_QUESTIONS
+        elif template == "desktop-humidifier":
+            fields = HUMIDIFIER_QUESTIONS.get(qid, fields)
+        fields = [{"key": key, "label": label, "reference": reference} for key, label, reference in fields]
+        history = []
+        if measured:
+            fields = [{"key": key, "label": label, "reference": "", "number": "1" if integer else "any"}
+                      for key, (label, integer) in MEASUREMENTS[qid][1].items()] + fields
+            saved_history = question.get("confirmation_history")
+            if isinstance(saved_history, list):
+                history = [review for review in saved_history if isinstance(review, dict)]
+            if not closed and isinstance(confirmation, dict):
+                history.append(confirmation)
         items.append({
-            "id": question["id"], "text": question.get("text", ""), "recommend": question.get("recommend", ""),
-            "fields": [{"key": key, "label": label, "reference": reference} for key, label, reference in fields],
+            "id": qid, "text": question.get("text", ""), "recommend": question.get("recommend", ""),
+            "fields": fields, "measurement": measured, "history": history,
             "candidate": "Noctua NF-A9 5V PWM" if fan_review else None,
             "confirmation": confirmation if closed else None,
         })
@@ -404,7 +444,9 @@ def mapping_edits(source, node, updates):
         if current is None:
             additions.append(f"{key}: {encoded}")
         else:
-            edits.append((current.start_mark.index, current.end_mark.index, encoded))
+            start = current.start_mark.index
+            end = start + len(source[start:current.end_mark.index].rstrip())
+            edits.append((start, end, encoded))
     if additions:
         if node.flow_style:
             end = node.end_mark.index - 1
@@ -444,12 +486,27 @@ def confirm_question(pid: str, qid: str, body: QuestionConfirmation):
             raise HTTPException(400, "请填写确认人并勾选核对声明")
 
         confirmation = {"by": by, "at": now(), "values": values}
+        definition_updates = None
+        if item["measurement"]:
+            try:
+                electrical = yaml.safe_load(source)["electrical"]
+                definition_updates = parse_measurements(electrical, qid, values)
+                if qid == "QH02":
+                    confirmation["capdac_steps"] = electrical["level"]["capdac_steps"]
+            except (KeyError, TypeError, ValueError) as error:
+                raise HTTPException(400, str(error)) from error
         document = yaml.compose(source, Loader=yaml.SafeLoader)
         questions = yaml_child(document, "open_questions")
         matches = [node for node in questions.value if getattr(yaml_child(node, "id"), "value", None) == qid]
         if len(matches) != 1:
             raise HTTPException(409, "待确认项 ID 重复，请检查产品定义")
-        edits = mapping_edits(source, matches[0], {"status": "closed", "confirmation": confirmation})
+        review_updates = {"status": "closed", "confirmation": confirmation}
+        if item["history"]:
+            review_updates["confirmation_history"] = item["history"]
+        edits = mapping_edits(source, matches[0], review_updates)
+        if definition_updates is not None:
+            section = yaml_child(yaml_child(document, "electrical"), MEASUREMENTS[qid][0])
+            edits.extend(mapping_edits(source, section, definition_updates))
         if item["candidate"]:
             fan = yaml_child(yaml_child(yaml_child(document, "electrical"), "load"), "fan")
             edits.extend(mapping_edits(source, fan, {"model": values["model"]}))
@@ -484,12 +541,15 @@ for _f in (DATA / "runs").glob("*.json"):
         pass
 
 
-def expand(only):
-    need = set(only)
-    for s in list(only):
-        need.update(DEPS.get(s, []))
-        for d in DEPS.get(s, []):
-            need.update(DEPS.get(d, []))
+def expand(only, dependencies=None):
+    dependencies = DEPS if dependencies is None else dependencies
+    need = set()
+    pending = list(only)
+    while pending:
+        name = pending.pop()
+        if name not in need:
+            need.add(name)
+            pending.extend(dependencies.get(name, ()))
     return [s for s in ALL_STAGES if s in need]
 
 
@@ -584,7 +644,9 @@ def start_run(pid: str, body: RunBody = RunBody()):
         available = {s["name"] for s in planned}
         if set(body.stages) - available:
             raise HTTPException(400, "所选项目不支持该阶段")
-        only = [name for name in expand(body.stages) if name in available]
+        dependencies = {row["name"]: row.get("depends", DEPS.get(row["name"], ()))
+                        for row in stage_manifest(template, d / "workspace")}
+        only = [name for name in expand(body.stages, dependencies) if name in available]
         planned = [s for s in planned if s["name"] == "tools" or s["name"] in only]
     else:
         only = []

@@ -16,7 +16,8 @@ def make(template: str, dest: Path):
     src = REPO / "templates" / template
     if not src.is_dir():
         raise SystemExit(f"未知模板: {template}")
-    for rel in SHARED:
+    shared = SHARED + (["scripts/humidifier_measurements.py"] if template == "desktop-humidifier" else [])
+    for rel in shared:
         s, d = REPO / rel, dest / rel
         d.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(s, d, ignore=IGN) if s.is_dir() else shutil.copy2(s, d)

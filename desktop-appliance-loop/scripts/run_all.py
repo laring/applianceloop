@@ -95,6 +95,8 @@ STAGES = [
          needs=lambda: None if shutil.which("arm-none-eabi-gcc") else "缺少 arm-none-eabi-gcc",
          summary=lambda o: (lambda m: f"Flash {int(m.group(1)) + int(m.group(2))} B / 32768 B，RAM {int(m.group(2)) + int(m.group(3))} B / 6144 B"
                             if m else "")(re.search(r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+[0-9a-f]+\s+\S+lit\.elf", o, re.M))),
+    dict(name="qualification", title="样机验证与放行条件", cmd=[PY, "scripts/qualification.py"],
+         summary=lambda o: first(o, r"^\[WARN\].*") or o.strip()),
 ]
 
 # 阶段清单：工作区有 pipeline.yaml 时按它的顺序与覆盖项运行，否则运行风扇的默认清单
@@ -146,10 +148,15 @@ for st in STAGES:
         out, ok = str(e), False
     dt = time.time() - t0
     status = "PASS" if ok else ("WARN" if st.get("soft") else "FAIL")
-    summ = (st["summary"](out) if ok else "") or (out.strip().splitlines()[-1][:100] if out.strip() else "")
+    summ = (
+        st["summary"](out) if ok else
+        first(out, r"DRC:.*") if name == "board" else
+        first(out, r"^\[FAIL\].*")
+    ) or (out.strip().splitlines()[-1][:100] if out.strip() else "")
     if ok and (
         (name == "spec" and re.search(r"\b[1-9]\d* WARN\b", summ)) or
-        (name == "netlist" and re.search(r"\b[1-9]\d* 个警告", summ))
+        (name == "netlist" and re.search(r"\b[1-9]\d* 个警告", summ)) or
+        (name == "qualification" and summ.startswith("[WARN]"))
     ):
         status = "WARN"
     results[name] = (status, dt, summ)
@@ -174,10 +181,12 @@ conclusion = "存在失败" if n_fail else "已完成（有跳过项）" if n_sk
 lines += ["", f"**结论：{conclusion}**（失败 {n_fail}，警告 {n_warn}，跳过 {n_skip}）", "", "## 本次产出",
           "- 产品定义 spec/、电路 pcb/（含 pcb/poc_power/board/ 下的制造文件）、结构 mech/、固件 fw/（头文件由 spec 生成）、报告 reports/", "",
           "## 仍未验证（本流水线无法覆盖）",
-          "- PlatformIO 构建本身；任何实物行为（时钟、PWM、TACH、看门狗、限流动作）",
+          "- PlatformIO 构建、实板时序、看门狗与限流动作",
           "- KiCad 原生 ERC（需 KiCad ≥ 8）；布板的信号完整性、EMC、热",
-          "- 真实风扇型号、BOM 价格与供货；占位器件值（阻容、TVS、LDO 等）须按数据表核对",
+          "- BOM 价格、供货与占位器件选型",
           "- 模具 DFM、认证与合规（暂缓）；AI 生成结果仅作工程参考，须专业复核与实物测试"]
+if "qualification" in titles:
+    lines.append("- 加湿器的缺水、溢水、冷凝、触及防护和供电实测在样机验证记录中跟踪。")
 (ROOT / "reports/run_all_report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 print(f"\n报告: reports/run_all_report.md   失败 {n_fail}，跳过 {n_skip}")
 sys.exit(1 if n_fail else 0)

@@ -15,12 +15,20 @@ HAL="$ST/stm32c0xx_hal_driver"; DEV="$ST/cmsis_device_c0"; CORE="$ST/cmsis-core/
 OUT="${OUT_DIR:-/tmp/lit_fw_build}"; rm -rf "$OUT"; mkdir -p "$OUT"
 python3 "$FW/../scripts/gen_pins.py" >/dev/null
 BASE="-mcpu=cortex-m0plus -mthumb -Os -g -ffunction-sections -fdata-sections -DSTM32C011xx -DUSE_HAL_DRIVER"
+EXTRA_HAL=""
+for module in "$@"; do
+  case "$module" in
+    i2c) BASE="$BASE -DHAL_I2C_MODULE_ENABLED"; EXTRA_HAL="$EXTRA_HAL hal_i2c hal_i2c_ex" ;;
+    uart) BASE="$BASE -DHAL_UART_MODULE_ENABLED"; EXTRA_HAL="$EXTRA_HAL hal_uart hal_uart_ex" ;;
+    *) echo "未知 HAL 模块: $module" >&2; exit 2 ;;
+  esac
+done
 CF_OWN="$BASE -Wall -Wextra -Werror"   # 我们自己的代码：零警告
 CF_VENDOR="$BASE -w"                   # ST 厂商代码：不报其警告
 INC="-I$FW/include -I$FW/lib/lit_core -I$HAL/Inc -I$DEV/Include -I$CORE/Include"
 OWN="$FW/src/main.c $FW/src/stm32c0xx_it.c $FW/lib/lit_core/lit_core.c"
 SRCS="$DEV/Source/Templates/system_stm32c0xx.c"
-for f in hal hal_cortex hal_rcc hal_rcc_ex hal_gpio hal_tim hal_tim_ex hal_iwdg hal_flash hal_flash_ex hal_pwr hal_pwr_ex hal_dma hal_dma_ex; do
+for f in hal hal_cortex hal_rcc hal_rcc_ex hal_gpio hal_tim hal_tim_ex hal_iwdg hal_flash hal_flash_ex hal_pwr hal_pwr_ex hal_dma hal_dma_ex $EXTRA_HAL; do
   SRCS="$SRCS $HAL/Src/stm32c0xx_$f.c"
 done
 OBJS=""

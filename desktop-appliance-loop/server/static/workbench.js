@@ -8,9 +8,10 @@ const status = {
 const titles = {
   tools: "工具准备", spec: "产品定义检查", timing: "灯珠时序与电流", pins: "引脚校验",
   netlist: "电路网表与 ERC", bom: "BOM 同步", board: "布板与 DRC", assembly: "结构装配",
-  skeleton: "整机包络", "fw-test": "固件单元测试", "fw-build": "ARM 固件编译"
+  skeleton: "整机包络", "fw-test": "固件单元测试", "fw-build": "ARM 固件编译", qualification: "样机验证与放行条件"
 };
-const types = {"lit-fan": "桌面风扇", "ambient-lamp": "氛围灯", blank: "通用产品"};
+const types = {"lit-fan": "桌面风扇", "ambient-lamp": "氛围灯", "desktop-humidifier": "桌面加湿器", blank: "通用产品"};
+const symbols = {"lit-fan": "风", "ambient-lamp": "灯", "desktop-humidifier": "水"};
 const state = {
   projects: [], templates: {}, project: null, runs: [], run: null, stage: null, token: "",
   generation: 0, timer: null, detailKey: "", preview: [], busy: false, cleanSpec: "", questionsLoaded: false
@@ -54,7 +55,7 @@ function listProjects() {
   const term = $("filter").value.trim().toLowerCase();
   const matches = state.projects.filter(p => (p.name + " " + (types[p.template] || "")).toLowerCase().includes(term));
   $("projects").innerHTML = matches.map(p => `<button class="project" data-project="${clean(p.id)}"
-    aria-current="${state.project?.id === p.id}"><span class="project-symbol" aria-hidden="true">${p.template === "lit-fan" ? "风" : p.template === "ambient-lamp" ? "灯" : "项"}</span>
+    aria-current="${state.project?.id === p.id}"><span class="project-symbol" aria-hidden="true">${symbols[p.template] || "项"}</span>
     <span><strong>${clean(p.name)}</strong><small>${clean(types[p.template] || p.template)}${active(p.last_run?.status) ? " · 运行中" : ""}</small></span></button>`).join("") ||
     `<p class="sidebar-note">${state.projects.length ? "没有匹配的项目" : "还没有项目"}</p>`;
 }
@@ -70,9 +71,11 @@ function selectTab(tab) {
 
 function questionCard(item) {
   const closed = Boolean(item.confirmation);
+  const previous = item.history || [];
+  const label = closed ? "已确认" : previous.length ? "待补实测" : "待确认";
   return `<article class="question">
       <div class="question-title">
-        <h3>${clean(item.id)} <span class="badge ${closed ? "PASS" : "WARN"}">${closed ? "已确认" : "待确认"}</span></h3>
+        <h3>${clean(item.id)} <span class="badge ${closed ? "PASS" : "WARN"}">${label}</span></h3>
         ${closed ? "" : '<button class="primary" type="button" data-confirm-review>确认并关闭</button>'}
       </div>
       <p>${clean(item.text)}</p>
@@ -82,16 +85,26 @@ function questionCard(item) {
         <a href="https://cdn.noctua.at/media/Noctua_PWM_specifications_white_paper.pdf" target="_blank" rel="noopener noreferrer">PWM 与测速资料 ↗</a>
         <button class="secondary" type="button" data-fill-reference>参考值填入空白项</button>
       </div><p>接线前请核对 PWM 电平和接头方向。实测项请填写样机结果。</p>` :
+      !closed && item.measurement ? "<p>按字段单位填写样机实测值。确认后数值会写入产品定义，用于工程检查。</p>" :
       !closed && item.recommend ? `<p>${clean(item.recommend)}</p>` : ""}
+      ${previous.length ? `<details><summary>历史签署记录</summary>
+        ${previous.map(review => `<p>${clean(review.by)} · ${clean(stamp(review.at))}</p>
+          <dl>${Object.entries(review.values || {}).map(([key, value]) => {
+            const name = item.fields.find(field => field.key === key)?.label ||
+                         (key === "level_test" ? "原水位核对记录" : key);
+            return `<dt>${clean(name)}</dt><dd>${clean(value)}</dd>`;
+          }).join("")}</dl>`).join("")}
+      </details>` : ""}
       ${closed ? `<div class="review-confirmation"><strong>确认人 ${clean(item.confirmation.by)}</strong>
         <span>${clean(stamp(item.confirmation.at))}</span>
-        <button class="secondary" type="button" data-review-rerun>重跑产品定义检查</button></div>` : ""}
+        <button class="secondary" type="button" data-review-rerun="${item.measurement ? "qualification" : "spec"}">${item.measurement ? "重跑定义与样机检查" : "重跑产品定义检查"}</button></div>` : ""}
       <form data-question="${clean(item.id)}" data-revision="${clean(item.revision)}">
         ${closed ? "" : `<div class="review-confirmation">
           <div class="review-identity"><label>确认人 <input type="text" name="confirmed_by" maxlength="80" placeholder="填写实际核对人的姓名"></label>
             <p>由项目负责人或实际核对人署名。</p></div>
           <label class="review-declaration"><input type="checkbox" name="verified">
-            ${item.candidate ? "我已核对实际参数，实测结果通过，相关产品定义已对齐。" : "我已核对记录和依据，同意关闭此项。"}</label>
+            ${item.measurement ? "我已核对样机、测量条件与记录，实测结果符合要求。" :
+              item.candidate ? "我已核对实际参数，实测结果通过，相关产品定义已对齐。" : "我已核对记录和依据，同意关闭此项。"}</label>
           <p class="question-message" role="status">${Object.keys(item.values).length ? "已保存 · 待确认" : ""}</p>
         </div>`}
         <table class="question-table">
@@ -103,7 +116,8 @@ function questionCard(item) {
               `<a href="${clean(field.reference)}" target="_blank" rel="noopener noreferrer">厂家资料 ↗</a>` :
               clean(field.reference || "待填写");
             return `<tr><th scope="row">${clean(field.label)}</th><td class="ref">${reference}</td>
-              <td>${closed ? `<span class="question-value">${val}</span>` : field.key.endsWith("_test") || field.key === "result" ?
+              <td>${closed ? `<span class="question-value">${val}</span>` : field.number ?
+                `<input type="number" step="${clean(field.number)}" ${attrs} value="${val}">` : field.key.endsWith("_test") || field.key === "result" ?
                 `<textarea rows="2" ${attrs}>${val}</textarea>` : `<input type="text" ${attrs} value="${val}">`}</td></tr>`;
           }).join("")}</tbody>
         </table>
@@ -180,13 +194,16 @@ function showDetail(stage) {
   const code = safeStatus(stage.status);
   const individual = state.templates[state.project.template]?.runner !== "generic" && stage.name !== "tools";
   const summary = stage.summary || run?.error || (code === "RUNNING" ? "结果会在该阶段结束后显示。" : "本次暂时没有阶段结果。");
+  const ruleWarnings = code === "WARN" && stage.name === "spec" ?
+    (stage.log || "").split("\n").filter(line => line.startsWith("[WARN] ")).map(line => line.slice(7)) : [];
   const report = (run?.artifacts || []).find(a => a.stage === "report");
   $("detail").innerHTML = `<div class="detail-title"><h2>${clean(displayName(stage))}</h2>${badge(code)}</div>
-    <p>${clean(summary)}</p>
+    <p>${clean(ruleWarnings.length ? summary.split("；[WARN]")[0] : summary)}</p>
+    ${ruleWarnings.length ? `<ul>${ruleWarnings.map(warning => `<li>${clean(warning)}</li>`).join("")}</ul>` : ""}
     ${terminal(code) && code !== "SKIP" ? `<p>耗时 ${clean(stage.seconds)} 秒</p>` : ""}
     <div class="detail-actions">
       ${individual ? `<button class="secondary" id="run-stage" ${canRun() ? "" : "disabled"}>运行此阶段</button>` : ""}
-      ${stage.name === "spec" && code === "WARN" ? '<button class="secondary" id="review-stage">查看待确认</button>' : ""}
+      ${["spec", "qualification"].includes(stage.name) && code === "WARN" ? '<button class="secondary" id="review-stage">查看待确认</button>' : ""}
       ${report ? `<button class="quiet" data-file="${clean(report.path)}">下载本次报告</button>` : ""}
     </div>
     ${artifacts.length ? `<div class="evidence"><h3>本次产物</h3>${artifacts.map((a, index) =>
@@ -342,8 +359,10 @@ $("question-list").addEventListener("click", event => {
     saveReview(confirmButton.closest(".question").querySelector("form"), true);
     return;
   }
-  if (event.target.closest("[data-review-rerun]")) {
-    launch(state.templates[state.project.template]?.runner === "generic" ? [] : ["spec"]);
+  const rerun = event.target.closest("[data-review-rerun]");
+  if (rerun) {
+    const stages = rerun.dataset.reviewRerun === "qualification" ? ["spec", "qualification"] : ["spec"];
+    launch(state.templates[state.project.template]?.runner === "generic" ? [] : stages);
     return;
   }
   const button = event.target.closest("[data-fill-reference]");
