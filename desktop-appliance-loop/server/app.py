@@ -3,28 +3,34 @@
 - 产品工作区：由模板复制出独立目录，spec 可在线编辑
 - 流水线任务：异步运行 scripts/run_all.py，实时回传各阶段状态；同一产品同时只允许一个任务
 - 产物：报告、Gerber 压缩包、PCB、STEP 等，下载有路径与类型限制
-环境变量: PLATFORM_DATA 数据目录；PLATFORM_TOKEN 访问令牌（设置后所有 /api 需 Bearer）；
+环境变量: PLATFORM_DATA 数据目录；PLATFORM_TOKEN 访问令牌（业务 API 必须提供 Bearer）；
           PLATFORM_WORKERS 并发任务数（默认 2）；PLATFORM_RUN_TIMEOUT 单任务超时秒数（默认 1500）；
           PLATFORM_CORS 允许的跨域来源（逗号分隔，默认不开）
-启动: python -m uvicorn server.app:app --host 0.0.0.0 --port 8000
+启动: python -m uvicorn server.app:app --host 127.0.0.1 --port 8000
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
 import re
 import secrets
+import signal
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
+
+from .constraints import apply_changes, projection
 
 import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -32,8 +38,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-
-from scripts.humidifier_measurements import MEASUREMENTS, measurements_confirmed, parse_measurements
 
 REPO = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("PLATFORM_DATA", REPO / "server" / "data")).resolve()
@@ -43,26 +47,30 @@ MAX_SPEC = 200_000
 for _s in ("products", "runs", "cache"):
     (DATA / _s).mkdir(parents=True, exist_ok=True)
 
+from scripts.kicad_tools import has_pcbnew, kicad_bin
+from scripts.humidifier_measurements import MEASUREMENTS, measurements_confirmed, parse_measurements
+
 TEMPLATES = {
+    "desktop-humidifier": {"name": "桌面加湿器（USB-C 5V、外贴液位检测）",
+                           "runner": "run_all", "overlay": "desktop-humidifier",
+                           "desc": "雾化电源与缺水保护、控制板、湿干分腔、固件及样机验证"},
+
     "lit-fan": {"name": "桌面风扇（低压直流，含 PCB 与固件）", "runner": "run_all",
                 "include": ["spec", "scripts", "mech", "pcb", "fw", "id"],
                 "desc": "完整自动化流水线：检查 → 引脚 → 网表 → BOM → 布板 → 结构装配 → 固件测试与编译"},
     "ambient-lamp": {"name": "桌面氛围灯（USB 5V、环形 LED，含 PCB 与固件）", "runner": "run_all", "overlay": "ambient-lamp",
                      "desc": "完整自动化流水线：spec 检查 → 灯珠时序与电流预算 → 引脚 → 网表 → BOM → 圆形板布板 → 灯罩结构装配 → 固件测试与编译"},
-    "desktop-humidifier": {"name": "桌面加湿器（USB-C 5V、外贴液位检测）",
-                           "runner": "run_all", "overlay": "desktop-humidifier",
-                           "desc": "雾化电源与缺水保护、控制板、湿干分腔、固件及样机验证"},
     "blank": {"name": "空白产品（仅 spec 检查）", "runner": "generic",
               "desc": "只做 spec 结构与需求检查；其余阶段需要为该品类编写生成器后才能自动化"},
 }
-ALL_STAGES = ["spec", "timing", "pins", "netlist", "bom", "board", "assembly", "skeleton", "fw-test", "fw-build", "qualification"]
+ALL_STAGES = ["spec", "timing", "pins", "netlist", "bom", "board", "assembly", "skeleton", "fan-guards", "fw-test", "fw-build", "qualification"]
 DEPS = {"bom": ["netlist"], "board": ["netlist"], "assembly": ["netlist", "board"], "fw-test": ["timing"], "fw-build": ["pins", "timing"]}
 STAGE_NAMES = {
     "tools": "外部工具准备", "spec": "产品定义检查", "timing": "灯珠时序与电流预算换算",
     "pins": "引脚校验与头文件生成", "netlist": "SKiDL 网表与 ERC", "bom": "BOM 同步",
     "board": "自动布板（摆放、布线、DRC、Gerber）", "assembly": "结构装配检查（真实布板）",
     "skeleton": "整机骨架包络检查", "fw-test": "固件主机单元测试", "fw-build": "固件 ARM 独立编译",
-    "qualification": "样机验证与放行条件",
+    "fan-guards": "Candidate A STEP", "qualification": "样机验证与放行条件",
 }
 GENERIC_NAMES = {
     "parse": "YAML 解析", "structure": "必需章节", "requirements": "需求清单",
@@ -78,12 +86,13 @@ STAGE_ARTIFACTS = {
               "pcb/poc_power/board/drc_report.txt", "pcb/poc_power/board/*.kicad_pcb",
               "pcb/poc_power/board/*.step", "pcb/poc_power/board/*.zip", "pcb/poc_power/board/*.kicad_pro"],
     "assembly": ["mech/*.png", "mech/*.step"],
+    "fan-guards": ["mech/lit-a-*.step", "mech/lit-a-validation.json"],
     "skeleton": ["mech/*skeleton*.step"],
-    "fw-build": [".tmp/fw_build/lit.elf"],
+    "fw-build": [".tmp/fw_build-{id}/lit.elf"],
     "qualification": ["reports/humidifier_qualification.md"],
     "report": ["reports/run_all_report.md"],
 }
-ALLOWED_EXT = {".md", ".txt", ".png", ".zip", ".step", ".kicad_pcb", ".kicad_pro", ".csv", ".yaml", ".h", ".json", ".net", ".elf"}
+ALLOWED_EXT = {".md", ".txt", ".png", ".zip", ".step", ".kicad_pcb", ".csv", ".yaml", ".h", ".json", ".net"}
 PID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 
 app = FastAPI(title="垂直工程平台", version="0.1")
@@ -93,7 +102,9 @@ if os.environ.get("PLATFORM_CORS"):
 
 
 def auth(authorization: str = Header(default="")):
-    if TOKEN and not secrets.compare_digest(authorization, f"Bearer {TOKEN}"):
+    if not TOKEN:
+        raise HTTPException(503, "服务尚未配置访问令牌")
+    if not secrets.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
         raise HTTPException(401, "需要有效的访问令牌")
 
 
@@ -169,7 +180,7 @@ def make_workspace(tpl: str, dest: Path, name: str, spec_text: Optional[str]):
     elif t["runner"] == "run_all":
         for sub in t["include"]:
             shutil.copytree(REPO / sub, dest / sub, ignore=shutil.ignore_patterns(
-                "__pycache__", ".pio", ".applianceloop-tmp", "poc_power", "*.step", "*.png", "*.zip", "*.pyc"))
+                "__pycache__", "poc_power", "*.step", "*.png", "*.zip", "*.pyc", "lit-a-validation.json"))
         (dest / "reports").mkdir()
     else:
         (dest / "spec").mkdir()
@@ -195,10 +206,26 @@ class CreateProduct(BaseModel):
 def health():
     def mod(m):
         return subprocess.run([sys.executable, "-c", f"import {m}"], capture_output=True, cwd=str(DATA / "cache")).returncode == 0
-    tools = {"kicad-cli": bool(shutil.which("kicad-cli")), "java": bool(shutil.which("java")),
+    tools = {"kicad-cli": kicad_bin() is not None, "java": bool(shutil.which("java")),
              "arm-none-eabi-gcc": bool(shutil.which("arm-none-eabi-gcc")), "gcc": bool(shutil.which("gcc")),
-             "pcbnew": mod("pcbnew"), "cadquery": mod("cadquery"), "skidl": mod("skidl")}
+             "pcbnew": has_pcbnew(), "cadquery": mod("cadquery"), "skidl": mod("skidl")}
     return {"ok": True, "time": now(), "auth": bool(TOKEN), "tools": tools}
+
+
+@app.get("/api/cases", dependencies=[Depends(auth)])
+def cases():
+    examples = [
+        ("lit-fan", "LIT 桌面风扇", "桌面风扇", "低压直流桌面风扇，含机械结构、PCB 与固件。"),
+        ("ambient-lamp", "AURA 桌面氛围灯", "桌面氛围灯", "USB 5 V 供电的桌面氛围灯，含环形 LED、控制板与灯罩。"),
+        ("desktop-humidifier", "桌面加湿器", "桌面加湿器", "USB-C 5 V 加湿器，含外贴液位检测、缺水保护和湿干分腔。"),
+    ]
+    entries = []
+    for template, name, category, description in examples:
+        overlay = TEMPLATES[template].get("overlay")
+        source = f"templates/{overlay}/spec/product.yaml" if overlay else "spec/product.yaml"
+        entries.append(dict(template=template, name=name, type=category, description=description,
+                            source=source, spec=(REPO / source).read_text(encoding="utf-8")))
+    return {"cases": entries}
 
 
 @app.get("/api/templates", dependencies=[Depends(auth)])
@@ -265,45 +292,168 @@ def get_product(pid: str):
 
 @app.delete("/api/products/{pid}", dependencies=[Depends(auth)])
 def delete_product(pid: str):
-    d = pdir(pid)
-    if any(r["product"] == pid and r["status"] in ("queued", "running") for r in RUNS.values()):
-        raise HTTPException(409, "有任务正在运行")
-    shutil.rmtree(d)
+    with LOCK:
+        d = pdir(pid)
+        ensure_idle(pid, "有任务正在运行")
+        shutil.rmtree(d)
     return {"deleted": pid}
+
+
+def spec_path(product: Path) -> Path:
+    return product / "workspace/spec/product.yaml"
+
+
+def revision_of(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def write_atomically(target: Path, content: bytes):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".write-", delete=False) as f:
+            temporary = Path(f.name)
+            f.write(content)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def ensure_idle(pid: str, message: str):
+    if any(r["product"] == pid and r["status"] in ("queued", "running") for r in RUNS.values()):
+        raise HTTPException(409, message)
+
+
+def record_spec_snapshot(product: Path, content: bytes) -> str:
+    revision = revision_of(content)
+    versions = product / "spec_versions"
+    versions.mkdir(exist_ok=True)
+    target = versions / f"{revision}.yaml"
+    if not target.exists():
+        write_atomically(target, content)
+    return revision
 
 
 @app.get("/api/products/{pid}/spec", dependencies=[Depends(auth)])
 def get_spec(pid: str):
-    return {"spec": (pdir(pid) / "workspace/spec/product.yaml").read_text(encoding="utf-8")}
+    with LOCK:
+        content = spec_path(pdir(pid)).read_bytes()
+    return {"spec": content.decode("utf-8"), "revision": revision_of(content)}
+
+
+@app.get("/api/products/{pid}/spec/versions/{revision}", dependencies=[Depends(auth)])
+def get_spec_version(pid: str, revision: str):
+    if not re.fullmatch(r"[a-f0-9]{64}", revision):
+        raise HTTPException(404, "规格版本不存在")
+    with LOCK:
+        target = pdir(pid) / "spec_versions" / f"{revision}.yaml"
+        if not target.is_file():
+            raise HTTPException(404, "规格版本不存在")
+        content = target.read_bytes()
+    if revision_of(content) != revision:
+        raise HTTPException(500, "规格快照校验失败")
+    return {"spec": content.decode("utf-8"), "revision": revision}
 
 
 class SpecBody(BaseModel):
     spec: str
+    revision: Optional[str] = None
 
 
 @app.put("/api/products/{pid}/spec", dependencies=[Depends(auth)])
 def put_spec(pid: str, body: SpecBody):
-    d = pdir(pid)
     validate_spec_text(body.spec)
-    path = d / "workspace/spec/product.yaml"
+    content = body.spec.encode("utf-8")
     with LOCK:
-        require_idle_project(pid)
-        write_text_atomically(path, body.spec)
-        return {"saved": True, "checks": generic_checks(path)}
+        d = pdir(pid)
+        ensure_idle(pid, "任务运行中，暂不能修改 spec")
+        target = spec_path(d)
+        previous = target.read_bytes()
+        if body.revision is not None and body.revision != revision_of(previous):
+            raise HTTPException(409, "规格已被修改，请重新加载后再保存")
+        record_spec_snapshot(d, previous)
+        revision = record_spec_snapshot(d, content)
+        write_atomically(target, content)
+        checks = generic_checks(target)
+    return {"saved": True, "revision": revision, "checks": checks}
 
 
-def require_idle_project(pid):
-    if any(run["product"] == pid and run["status"] in ("queued", "running") for run in list(RUNS.values())):
-        raise HTTPException(409, "工程任务运行中，请在任务结束后修改产品定义")
+
+class ConstraintsBody(BaseModel):
+    revision: str
+    changes: dict
 
 
-def write_text_atomically(path, source):
-    temp = path.with_suffix(".tmp")
-    temp.write_text(source, encoding="utf-8")
-    temp.replace(path)
+def constraint_view(content):
+    source = content.decode("utf-8")
+    spec = yaml.safe_load(source)
+    pcb = spec.get("electrical", {}).get("pcb", {}) if isinstance(spec, dict) else {}
+    size = pcb.get("size_mm", {})
+    routing = pcb.get("routing_mm", {})
+    diameter = pcb.get("diameter_mm") if pcb.get("shape") == "circle" else None
+    return {**projection(source), "revision": revision_of(content), "pcb": {
+        "width": diameter or size.get("l"), "depth": diameter or size.get("w"),
+        "thickness": pcb.get("thickness_mm"), "diameter": diameter,
+        "rules": {key: routing.get(key, default) for key, default in
+                  {"track": 0.3, "clearance": 0.2, "via": 0.8, "drill": 0.4}.items()},
+        "powerTrack": routing.get("power_track"),
+    }}
 
 
-# ---------------- 待确认项记录 ----------------
+@app.get("/api/products/{pid}/circuit/versions/{revision}", dependencies=[Depends(auth)])
+def circuit_version(pid: str, revision: str):
+    with LOCK:
+        directory = pdir(pid)
+        ensure_idle(pid, "检查任务正在运行")
+        candidates = [run for run in list(RUNS.values()) if run["product"] == pid and
+                      any(stage["name"] == "netlist" and stage["status"] != "SKIP"
+                          for stage in run.get("stages", []))]
+        latest = max(candidates, key=lambda run: (run.get("started", ""), run["created"]), default=None)
+        if latest and latest.get("spec_revision") == revision and any(
+            stage["name"] == "netlist" and stage["status"] == "PASS" for stage in latest["stages"]
+        ):
+            path = directory / "workspace/pcb/poc_power/circuit.json"
+            if path.is_file():
+                return {"revision": revision, "runId": latest["id"],
+                        "circuit": json.loads(path.read_text(encoding="utf-8"))}
+    raise HTTPException(404, "此规格版本没有可读取的网表结果，请运行 PCB 阶段检查。")
+
+
+@app.get("/api/products/{pid}/constraints", dependencies=[Depends(auth)])
+def get_constraints(pid: str):
+    with LOCK:
+        content = spec_path(pdir(pid)).read_bytes()
+    return constraint_view(content)
+
+
+@app.get("/api/products/{pid}/constraints/versions/{revision}", dependencies=[Depends(auth)])
+def get_constraints_version(pid: str, revision: str):
+    version = get_spec_version(pid, revision)
+    return constraint_view(version["spec"].encode("utf-8"))
+
+@app.put("/api/products/{pid}/constraints", dependencies=[Depends(auth)])
+def put_constraints(pid: str, body: ConstraintsBody):
+    if not body.changes or len(body.changes) > 150:
+        raise HTTPException(422, {"code": "CONSTRAINT_INPUT"})
+    with LOCK:
+        workspace = pdir(pid)
+        ensure_idle(pid, "任务运行中，暂不能修改 spec")
+        target = spec_path(workspace)
+        old = target.read_bytes()
+        if body.revision != revision_of(old):
+            raise HTTPException(409, {"code": "REVISION_CONFLICT"})
+        try:
+            text = apply_changes(old.decode("utf-8"), body.changes)
+        except (ValueError, yaml.YAMLError):
+            raise HTTPException(422, {"code": "CONSTRAINT_INPUT"})
+        validate_spec_text(text)
+        content = text.encode("utf-8")
+        record_spec_snapshot(workspace, old)
+        record_spec_snapshot(workspace, content)
+        write_atomically(target, content)
+    return constraint_view(content)
+
+
 FAN_QUESTIONS = [
     ["model", "实际风扇型号", "Noctua NF-A9 5V PWM"],
     ["size", "外形尺寸", "92 × 92 × 25 mm"],
@@ -329,6 +479,17 @@ HUMIDIFIER_QUESTIONS = {
 
 def spec_revision(source):
     return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+QUESTION_STAGES = {
+    "lit-fan": {"Q21": ["03", "06", "07", "11"]},
+    "desktop-humidifier": {
+        "QH01": ["03", "06", "11"],
+        "QH02": ["03", "06", "07", "11"],
+        "QH03": ["04", "08", "11"],
+        "QH04": ["03", "06", "08", "10", "11"],
+    },
+}
 
 
 def review_items(source, template):
@@ -365,6 +526,7 @@ def review_items(source, template):
         items.append({
             "id": qid, "text": question.get("text", ""), "recommend": question.get("recommend", ""),
             "fields": fields, "measurement": measured, "history": history,
+            "stages": QUESTION_STAGES.get(template, {}).get(qid, ["03"]),
             "candidate": "Noctua NF-A9 5V PWM" if fan_review else None,
             "confirmation": confirmation if closed else None,
         })
@@ -421,7 +583,7 @@ def save_question_record(pid: str, qid: str, body: QuestionRecord):
             records[qid] = values
         else:
             records.pop(qid, None)
-        write_text_atomically(path, json.dumps(records, ensure_ascii=False, indent=2))
+        write_atomically(path, json.dumps(records, ensure_ascii=False, indent=2).encode("utf-8"))
     return {"values": values}
 
 
@@ -471,7 +633,7 @@ def confirm_question(pid: str, qid: str, body: QuestionConfirmation):
     path = d / "workspace/spec/product.yaml"
     template = meta_of(d)["template"]
     with LOCK:
-        require_idle_project(pid)
+        ensure_idle(pid, "Active pipeline run")
         source = path.read_text(encoding="utf-8")
         if body.revision != spec_revision(source):
             raise HTTPException(409, "产品定义已更新，请刷新后再确认")
@@ -513,9 +675,12 @@ def confirm_question(pid: str, qid: str, body: QuestionConfirmation):
         for start, end, value in sorted(edits, reverse=True):
             source = source[:start] + value + source[end:]
         validate_spec_text(source)
-        write_text_atomically(path, source)
+        record_spec_snapshot(pdir(pid), path.read_bytes())
+        record_spec_snapshot(pdir(pid), source.encode("utf-8"))
+        write_atomically(path, source.encode("utf-8"))
     return {"item": {**item, "confirmation": confirmation, "values": values, "revision": spec_revision(source)},
             "spec": source}
+
 
 
 # ---------------- 流水线任务 ----------------
@@ -525,10 +690,7 @@ EXEC = ThreadPoolExecutor(max_workers=int(os.environ.get("PLATFORM_WORKERS", "2"
 
 
 def persist(run):
-    path = DATA / "runs" / f"{run['id']}.json"
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")
-    temp.replace(path)
+    write_atomically(DATA / "runs" / f"{run['id']}.json", json.dumps(run, ensure_ascii=False).encode("utf-8"))
 
 
 for _f in (DATA / "runs").glob("*.json"):
@@ -541,22 +703,21 @@ for _f in (DATA / "runs").glob("*.json"):
         pass
 
 
-def expand(only, dependencies=None):
-    dependencies = DEPS if dependencies is None else dependencies
+def expand(only, dependencies=DEPS):
     need = set()
     pending = list(only)
     while pending:
-        name = pending.pop()
-        if name not in need:
-            need.add(name)
-            pending.extend(dependencies.get(name, ()))
+        stage = pending.pop()
+        if stage not in need:
+            need.add(stage)
+            pending.extend(dependencies.get(stage, ()))
     return [s for s in ALL_STAGES if s in need]
 
 
 def archive_stage(run, ws, name, started_ns):
     saved = []
     for pattern in STAGE_ARTIFACTS.get(name, ()):
-        for source in sorted(ws.glob(pattern)):
+        for source in sorted(ws.glob(pattern.format(id=run["id"]))):
             if not source.is_file() or ws not in source.resolve().parents:
                 continue
             stat = source.stat()
@@ -570,39 +731,134 @@ def archive_stage(run, ws, name, started_ns):
     run["artifacts"] = run["artifacts"] + saved
 
 
-def run_pipeline(run, ws: Path):
+def run_pipeline(run, ws: Path, template: str):
     tmp = ws / ".tmp"
     tmp.mkdir(exist_ok=True)
-    env = {**os.environ, "RUN_TMP": ".tmp", "OUT_DIR": (tmp / "fw_build").as_posix(),
-           "RUN_WORKSPACE": str(ws), "RUN_EVENTS": "1", "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
-    env.setdefault("ST_DIR", (DATA / "cache" / "st").as_posix())
-    cmd = [sys.executable, str(REPO / "scripts/run_all.py")]
+    tool_vars = {"PATH", "HOME", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+                 "TEMP", "TMP", "TMPDIR", "LANG", "JAVA_HOME", "VIRTUAL_ENV", "PYTHONPATH",
+                 "FREEROUTING_JAR", "UNITY_DIR", "ST_DIR"}
+    env = {key: value for key, value in os.environ.items()
+           if key.upper() in tool_vars or key.startswith(("KICAD", "LC_"))}
+    env.setdefault("ST_DIR", str(DATA / "cache" / "st"))
+    env.update(RUN_TMP=str(tmp), OUT_DIR=(tmp / ("fw_build-" + run["id"])).as_posix(),
+               RUN_EVENTS="1", PYTHONUNBUFFERED="1", PYTHONUTF8="1")
+    if os.name == "nt":
+        # SKiDL resolves source paths relative to the project drive.
+        env.update(TMP=str(tmp), TEMP=str(tmp), TMPDIR=str(tmp))
+    cmd = [sys.executable, str(REPO / "scripts/run_all.py"), "--require-pass", "--workspace", str(ws)]
     if run["only"]:
-        cmd.extend(["--only", ",".join(run["only"])])
+        cmd += ["--only", ",".join(run["only"])]
+    report = ws / "reports/run_all_status.json"
+    previous = report.stat().st_mtime_ns if report.exists() else None
+    posix = os.name == "posix"
     started_ns = time.time_ns()
     proc = subprocess.Popen(cmd, cwd=ws, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            encoding="utf-8", errors="replace", bufsize=1)
-    timer = threading.Timer(RUN_TIMEOUT, proc.kill)
+                            encoding="utf-8", errors="replace", bufsize=1, start_new_session=posix)
+
+    def stop():
+        try:
+            if posix:
+                os.killpg(proc.pid, signal.SIGKILL)
+            else:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+
+    timer = threading.Timer(RUN_TIMEOUT, stop)
     timer.start()
     try:
-        with proc.stdout:
-            for line in proc.stdout:
-                if line.startswith("@@STAGE "):
-                    event = json.loads(line.removeprefix("@@STAGE "))
-                    run["stages"] = [event if s["name"] == event["name"] else s for s in run["stages"]]
-                    if event["status"] != "RUNNING":
-                        archive_stage(run, ws, event["name"], started_ns)
-                        persist(run)
-                else:
-                    run["log"] = (run["log"] + [line.rstrip("\n")])[-80:]
+        for line in proc.stdout:
+            if line.startswith("@@STAGE "):
+                event = json.loads(line.removeprefix("@@STAGE "))
+                run["stages"] = [s for s in run["stages"] if s["name"] != event["name"]] + [event]
+                if event["status"] != "RUNNING":
+                    archive_stage(run, ws, event["name"], started_ns)
+                    persist(run)
+            else:
+                run["log"] = (run["log"] + [line.rstrip()])[-80:]
         proc.wait()
     finally:
         timer.cancel()
         if proc.poll() is None:
-            proc.kill()
+            stop()
             proc.wait()
     archive_stage(run, ws, "report", started_ns)
+    final = json.loads(report.read_text(encoding="utf-8")) if report.exists() and report.stat().st_mtime_ns != previous else []
+    if final:
+        logs = {s["name"]: s.get("log", "") for s in run["stages"]}
+        run["stages"] = [dict(row, log=logs.get(row["name"], "")) for row in final]
     return proc.returncode == 0
+
+
+def archive_firmware(run, workspace: Path):
+    statuses = {stage["name"]: stage["status"] for stage in run["stages"]}
+    if statuses.get("fw-test") != "PASS" or statuses.get("fw-build") != "PASS":
+        return
+    output = workspace / ".tmp" / ("fw_build-" + run["id"])
+    firmware = output / "lit.elf"
+    if not firmware.is_file() or firmware.stat().st_size == 0:
+        raise RuntimeError("固件编译未生成可归档的 ELF")
+    target = DATA / "runs" / f"{run['id']}.firmware.zip"
+    with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+        pending = Path(directory) / target.name
+        with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.write(firmware, firmware.name)
+            for file in (output / "lit.map", workspace / "fw/include/board_pins.h",
+                         workspace / "fw/include/lamp_config.h"):
+                if file.is_file():
+                    archive.write(file, file.name)
+            archive.write(workspace / "spec/product.yaml", "product.yaml")
+            manifest = {key: run[key] for key in ("id", "product", "spec_revision", "stages")}
+            archive.writestr("checks.json", json.dumps(manifest, ensure_ascii=False, indent=2))
+        pending.replace(target)
+    run["firmware"] = {"name": f"firmware-{run['id']}.zip", "size": target.stat().st_size}
+
+
+def archive_pcb(run, workspace: Path):
+    statuses = {stage["name"]: stage["status"] for stage in run["stages"]}
+    if statuses.get("board") != "PASS" or statuses.get("netlist") != "PASS":
+        return
+    root = workspace / "pcb/poc_power"
+    boards = sorted((root / "board").glob("*.kicad_pcb"))
+    fabrication = sorted((root / "board").glob("*_fab.zip"))
+    if len(boards) != 1 or len(fabrication) != 1:
+        raise RuntimeError("PCB 检查通过，但缺少唯一的 KiCad 板文件和制造输出")
+    required = [boards[0], fabrication[0], root / "board/drc_report.txt",
+                root / "board_report.txt", workspace / "spec/product.yaml"]
+    if any(not file.is_file() or not file.stat().st_size for file in required):
+        raise RuntimeError("PCB 工程包缺少必需文件")
+    target = DATA / "runs" / f"{run['id']}.pcb.zip"
+    with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+        pending = Path(directory) / target.name
+        with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as archive:
+            for file in required:
+                archive.write(file, file.relative_to(workspace).as_posix())
+            for file in sorted(root.glob("*.net")):
+                archive.write(file, file.relative_to(workspace).as_posix())
+            archive.writestr("checks.json", json.dumps({
+                key: run[key] for key in ("id", "product", "spec_revision", "stages")
+            }, ensure_ascii=False, indent=2))
+        pending.replace(target)
+    with target.open("rb") as stream:
+        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    run["pcb"] = {"name": f"PCB-{run['id']}.zip", "size": target.stat().st_size, "sha256": checksum}
+
+
+def archive_pcb_bom(run, workspace):
+    statuses = {stage["name"]: stage["status"] for stage in run["stages"]}
+    if any(statuses.get(key) != "PASS" for key in ("netlist", "board", "bom")):
+        return
+    source = workspace / "spec/bom.csv"
+    content = source.read_bytes()
+    if not content.strip():
+        raise RuntimeError("BOM 同步未生成有效的物料清单")
+    target = DATA / "runs" / f"{run['id']}.bom.csv"
+    with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+        pending = Path(directory) / target.name
+        pending.write_bytes(content)
+        pending.replace(target)
+    run["bom"] = {"name": f"PCB-BOM-{run['id']}.csv", "size": len(content),
+                  "sha256": hashlib.sha256(content).hexdigest()}
 
 
 def execute(rid):
@@ -611,55 +867,56 @@ def execute(rid):
     run.update(status="running", started=now())
     persist(run)
     try:
+        if revision_of(spec_path(d).read_bytes()) != run["spec_revision"]:
+            raise RuntimeError("任务排队后工作区规格发生变化，请重新提交")
         tpl = TEMPLATES[meta_of(d)["template"]]
         if tpl["runner"] == "generic":
             run["stages"] = generic_checks(d / "workspace/spec/product.yaml")
             ok = all(s["status"] != "FAIL" for s in run["stages"])
         else:
-            ok = run_pipeline(run, d / "workspace")
+            ok = run_pipeline(run, d / "workspace", meta_of(d)["template"])
+        if revision_of(spec_path(d).read_bytes()) != run["spec_revision"]:
+            raise RuntimeError("任务运行期间规格发生变化，请重新提交")
+        if ok:
+            archive_firmware(run, d / "workspace")
+            archive_pcb(run, d / "workspace")
+            archive_pcb_bom(run, d / "workspace")
         run["status"] = "done" if ok else "failed"
     except Exception as e:
         run.update(status="failed", error=str(e)[:300])
-    run["stages"] = [
-        {**s, "status": "SKIP", "summary": "任务结束前未完成"}
-        if s["status"] in ("PENDING", "RUNNING") else s for s in run["stages"]
-    ]
     run["finished"] = now()
     persist(run)
 
 
 class RunBody(BaseModel):
     stages: list[str] = []
+    revision: Optional[str] = None
 
 
 @app.post("/api/products/{pid}/runs", status_code=202, dependencies=[Depends(auth)])
 def start_run(pid: str, body: RunBody = RunBody()):
-    d = pdir(pid)
-    template = meta_of(d)["template"]
-    planned = stages_for(template, d / "workspace")
-    bad = [s for s in body.stages if s not in ALL_STAGES]
-    if bad:
-        raise HTTPException(400, f"未知阶段: {bad}")
-    if body.stages and TEMPLATES[template]["runner"] != "generic":
-        available = {s["name"] for s in planned}
-        if set(body.stages) - available:
-            raise HTTPException(400, "所选项目不支持该阶段")
-        dependencies = {row["name"]: row.get("depends", DEPS.get(row["name"], ()))
-                        for row in stage_manifest(template, d / "workspace")}
-        only = [name for name in expand(body.stages, dependencies) if name in available]
-        planned = [s for s in planned if s["name"] == "tools" or s["name"] in only]
-    else:
-        only = []
     with LOCK:
-        if any(r["product"] == pid and r["status"] in ("queued", "running") for r in RUNS.values()):
-            raise HTTPException(409, "该产品已有任务在运行")
+        workspace = pdir(pid)
+        template = meta_of(workspace)["template"]
+        stages = stage_manifest(template, workspace / "workspace") if template != "blank" else []
+        available = {row["name"] for row in stages} - {"tools"}
+        dependencies = {row["name"]: row.get("depends", DEPS.get(row["name"], [])) for row in stages}
+        bad = [stage for stage in body.stages if stage not in available]
+        if bad:
+            raise HTTPException(400, f"未知阶段: {bad}")
+        ensure_idle(pid, "该产品已有任务在运行")
+        content = spec_path(workspace).read_bytes()
+        if body.revision is not None and body.revision != revision_of(content):
+            raise HTTPException(409, {"code": "REVISION_CONFLICT"})
+        revision = record_spec_snapshot(workspace, content)
         run = {"id": uuid.uuid4().hex[:10], "product": pid, "status": "queued", "created": now(),
-               "only": only, "stages": [{**s, "status": "PENDING", "seconds": 0, "summary": ""} for s in planned],
-               "log": [], "artifacts": []}
-        RUNS[run["id"]] = run
+               "spec_revision": revision, "only": [stage for stage in expand(body.stages, dependencies) if stage in available],
+               "stages": [], "log": [], "artifacts": []}
         persist(run)
+        RUNS[run["id"]] = run
+        response = dict(run)
     EXEC.submit(execute, run["id"])
-    return run
+    return response
 
 
 @app.get("/api/runs/{rid}", dependencies=[Depends(auth)])
@@ -667,6 +924,44 @@ def get_run(rid: str):
     if rid not in RUNS:
         raise HTTPException(404, "任务不存在")
     return RUNS[rid]
+
+
+@app.get("/api/runs/{rid}/firmware", dependencies=[Depends(auth)])
+def get_firmware(rid: str):
+    run = get_run(rid)
+    if run["status"] != "done" or not run.get("firmware"):
+        raise HTTPException(404, "没有已通过检查的固件交付包")
+    file = DATA / "runs" / f"{rid}.firmware.zip"
+    if not file.is_file():
+        raise HTTPException(404, "固件交付包不存在")
+    return {"base64": base64.b64encode(file.read_bytes()).decode("ascii")}
+
+
+@app.get("/api/runs/{rid}/pcb", dependencies=[Depends(auth)])
+def get_pcb_package(rid: str):
+    run = get_run(rid)
+    if run["status"] != "done" or not run.get("pcb"):
+        raise HTTPException(404, "没有已通过检查的 PCB 工程包")
+    file = DATA / "runs" / f"{rid}.pcb.zip"
+    if not file.is_file():
+        raise HTTPException(404, "PCB 工程包不存在")
+    content = file.read_bytes()
+    if len(content) != run["pcb"]["size"] or hashlib.sha256(content).hexdigest() != run["pcb"]["sha256"]:
+        raise HTTPException(409, "PCB 工程包校验失败")
+    return {"base64": base64.b64encode(content).decode("ascii")}
+
+
+@app.get("/api/runs/{rid}/bom", dependencies=[Depends(auth)])
+def get_pcb_bom(rid: str):
+    run = get_run(rid)
+    metadata = run.get("bom")
+    file = DATA / "runs" / f"{rid}.bom.csv"
+    if run["status"] != "done" or not metadata or not file.is_file():
+        raise HTTPException(404, "没有已归档的 PCB BOM")
+    content = file.read_bytes()
+    if len(content) != metadata["size"] or hashlib.sha256(content).hexdigest() != metadata["sha256"]:
+        raise HTTPException(409, "PCB BOM 校验失败")
+    return {"base64": base64.b64encode(content).decode("ascii")}
 
 
 @app.get("/api/products/{pid}/runs", dependencies=[Depends(auth)])
@@ -693,10 +988,125 @@ def get_run_file(rid: str, path: str):
     return FileResponse(file, filename=file.name)
 
 
+APPEARANCE_FILES = (
+    "geometry.json", "front-rim.svg", "rear-rim.svg",
+    "front-guard-drawing.svg", "rear-guard-drawing.svg",
+    "front-view.svg", "side-view.svg", "cad-preview.svg",
+    "lit-a-front-guard.step", "lit-a-rear-guard.step", "lit-a-guards-assembly.step",
+    "lit-a-validation.json",
+)
+
+
+def appearance_product(pid: str) -> Path:
+    product = pdir(pid)
+    if meta_of(product)["template"] != "lit-fan":
+        raise HTTPException(404, "此产品没有候选 A 网罩生成器")
+    return product
+
+
+def appearance_manifest(product: Path):
+    path = product / "appearance" / "latest.json"
+    if not path.is_file():
+        return None
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    return {**manifest, "current": revision_of(spec_path(product).read_bytes()) == manifest["spec_revision"]}
+
+
+@app.get("/api/products/{pid}/appearance", dependencies=[Depends(auth)])
+def get_appearance(pid: str):
+    return {"appearance": appearance_manifest(appearance_product(pid))}
+
+
+@app.post("/api/products/{pid}/appearance", dependencies=[Depends(auth)])
+def generate_appearance(pid: str):
+    product = appearance_product(pid)
+    source = spec_path(product).read_bytes()
+    spec_revision = revision_of(source)
+    directory = product / "appearance"
+    directory.mkdir(exist_ok=True)
+    build_id = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        staging = Path(tmp) / "build"
+        staging.mkdir()
+        spec = Path(tmp) / "product.yaml"
+        spec.write_bytes(source)
+        try:
+            result = subprocess.run(
+                [sys.executable, str(REPO / "mech/build_fan_guards.py"), str(spec), str(staging), "--appearance"],
+                capture_output=True, timeout=90,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise HTTPException(422, "网罩几何生成超时") from error
+        if result.returncode:
+            raise HTTPException(422, "网罩几何未通过生成或校验")
+        with zipfile.ZipFile(staging / "candidate-a.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+            for name in APPEARANCE_FILES:
+                archive.write(staging / name, name)
+        publish = {
+            "id": build_id, "spec_revision": spec_revision, "geometry": json.loads(
+                (staging / "geometry.json").read_text(encoding="utf-8")),
+        }
+        with LOCK:
+            if revision_of(spec_path(product).read_bytes()) != spec_revision:
+                raise HTTPException(409, {"code": "REVISION_CONFLICT"})
+            staging.rename(directory / build_id)
+            write_atomically(directory / "latest.json", json.dumps(publish).encode("utf-8"))
+    return {"appearance": {**publish, "current": True}}
+
+
+@app.get("/api/products/{pid}/appearance/{build_id}/{name}", dependencies=[Depends(auth)])
+def get_appearance_file(pid: str, build_id: str, name: str):
+    product = appearance_product(pid)
+    if not re.fullmatch(r"[a-f0-9]{32}", build_id) or name not in (*APPEARANCE_FILES, "candidate-a.zip"):
+        raise HTTPException(404, "交付物不存在")
+    path = product / "appearance" / build_id / name
+    if not path.is_file():
+        raise HTTPException(404, "交付物不存在")
+    return {"name": name, "base64": base64.b64encode(path.read_bytes()).decode("ascii")}
+
+
+# ---------------- 固件源码 ----------------
+FIRMWARE_SOURCE_EXT = {".c", ".h", ".cpp", ".hpp", ".s", ".ld", ".ini", ".sh", ".yaml", ".md"}
+FIRMWARE_SOURCE_MAX = 256 * 1024
+
+
+def firmware_sources(pid):
+    product = pdir(pid).resolve()
+    root = product / "workspace/fw"
+    if root.resolve() != root:
+        raise HTTPException(404, "固件源码目录不可用")
+    files = {}
+    for file in sorted(root.rglob("*")):
+        relative = file.relative_to(root)
+        if not all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) for part in relative.parts):
+            continue
+        if (file.suffix.lower() in FIRMWARE_SOURCE_EXT and file.resolve() == file
+                and file.is_file() and file.stat().st_size <= FIRMWARE_SOURCE_MAX):
+            files[relative.as_posix()] = file
+    return files
+
+
+@app.get("/api/products/{pid}/firmware-source", dependencies=[Depends(auth)])
+def list_firmware_source(pid: str):
+    return {"files": list(firmware_sources(pid))}
+
+
+@app.get("/api/products/{pid}/firmware-source/{path:path}", dependencies=[Depends(auth)])
+def read_firmware_source(pid: str, path: str):
+    file = firmware_sources(pid).get(path)
+    if file is None:
+        raise HTTPException(404, "固件源码文件不存在")
+    with file.open("rb") as stream:
+        contents = stream.read(FIRMWARE_SOURCE_MAX + 1)
+    if len(contents) > FIRMWARE_SOURCE_MAX:
+        raise HTTPException(413, "固件源码文件过大")
+    return {"path": path, "text": contents.decode("utf-8", errors="replace")}
+
+
 # ---------------- 产物 ----------------
 GLOBS = ["reports/*.md", "reports/*.png", "pcb/poc_power/board/*.zip", "pcb/poc_power/board/*.kicad_pcb",
          "pcb/poc_power/board/*.step", "pcb/poc_power/board/*.txt", "pcb/poc_power/*.txt", "pcb/poc_power/*.json",
-         "mech/*.step", "mech/*.png", "spec/*.csv", "spec/*.yaml", "fw/include/board_pins.h", "fw/include/lamp_config.h"]
+         "mech/*.step", "mech/*.png", "mech/lit-a-validation.json", "spec/*.csv", "spec/*.yaml", "fw/include/board_pins.h", "fw/include/lamp_config.h"]
 
 
 @app.get("/api/products/{pid}/artifacts", dependencies=[Depends(auth)])

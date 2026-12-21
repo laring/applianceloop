@@ -1,9 +1,11 @@
+import os
 import sys,json,csv,subprocess,threading
 from pathlib import Path
 from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 sys.path.insert(0,str(Path(__file__).parent/'vendor'))
 import yaml
 ROOT=Path(__file__).parent
+engine_host = f"127.0.0.1:{int(os.environ.get('IIINNOW_APPLIANCE_PORT', 8000))}".encode()
 LOCK=threading.Lock()
 def initial():
  return dict(source=(ROOT/'product.yaml').read_text(encoding='utf-8'),revision=1,issues=[],runs=[],contracts=[dict(name=n,status='待确认',owner=o) for n,o in [('工业设计 ↔ 结构','ID / ME'),('结构 ↔ 电子','ME / EE'),('电子 ↔ 固件','EE / FW'),('电子 ↔ 成本合规','EE / QA'),('设计 ↔ 包装','ID / PACK')]],history=[])
@@ -46,7 +48,7 @@ class Handler(BaseHTTPRequestHandler):
  def do_GET(self):
   if self.path=='/api/state':self.reply(read());return
   if self.path=='/':
-   self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write((ROOT/'index.html').read_bytes());return
+   self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.end_headers();self.wfile.write((ROOT/'index.html').read_bytes().replace(b'127.0.0.1:8000', engine_host));return
   self.reply({'error':'不存在'},404)
  def do_POST(self):
   try:

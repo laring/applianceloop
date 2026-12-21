@@ -2,6 +2,12 @@
 
 本地前后端 MVP，原工程完整保存在 desktop-appliance-loop/。Web 数据在 web/state.json 持久保存，首次启动读取提供的 product.yaml。
 
+## 独立工程与 IIINNOW 集成
+
+本仓库独立维护硬件流水线、工程验证台和 [FastAPI 服务](desktop-appliance-loop/server/README.md)。IIINNOW 与本仓库并排检出，通过本机服务调用案例、规格和任务。全量启动器会配置令牌。独立启动前先设置 PLATFORM_TOKEN，并在验证台填写相同令牌。Windows 启动器优先读取 IIINNOW_APPLIANCE_PORT，其次读取 desktop-appliance-loop/port.local，默认使用 8000。
+
+在 desktop-appliance-loop 下创建 .venv 并安装 server/requirements.txt。在虚拟环境中执行 python -m pytest -q server/tests 和 python scripts/run_all.py --only spec,pins --require-pass。完整硬件检查由本仓库 Jenkinsfile 调用 ci/hardware.sh。工作区默认保存在 server/data，可用 PLATFORM_DATA 指向持久化目录。
+
 ## 启动
 Windows 项目工具已配置时，从项目根目录运行 `.\web\start-workbench.ps1`。然后访问 [本机工作台](http://127.0.0.1:8020/)。
 
@@ -31,5 +37,3 @@ GET /api/state；POST /api/spec（source, revision）；POST /api/check（revisi
 这是本地工程管理 MVP。工程验证页运行 SKiDL ERC、KiCad DRC、CadQuery 装配检查、固件测试及 ARM 独立编译。实物、制造与认证仍需按项目要求验证。需求与接口参数通过产品定义编辑；工程资产仅展示真实存在文件及占位状态，尚无上传或 CAD 在线编辑。未提供生产多用户认证、数据库和 Git 自动提交。
 
 未在压缩包中发现 Word 指南，本次依据所提供 YAML、设计任务书、BOM、脚本及原对话实现。源文件中的角色提示词只作为参考资料。
-
-

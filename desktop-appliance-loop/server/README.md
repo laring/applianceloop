@@ -6,17 +6,18 @@
 ```bash
 pip install -r server/requirements.txt          # 另需 KiCad、Java 21、arm-none-eabi-gcc（见 Dockerfile）
 sh scripts/setup_tools.sh
-PLATFORM_TOKEN=换成你的令牌 python3 -m uvicorn server.app:app --host 0.0.0.0 --port 8000
+PLATFORM_TOKEN=换成你的令牌 python3 -m uvicorn server.app:app --host 127.0.0.1 --port 8000
 ```
-容器：`docker build -f server/Dockerfile -t vertical-platform .`（未在本环境构建验证）。
+容器：`docker build -f server/Dockerfile -t vertical-platform .`。容器使用非 root 账户，推荐把端口映射限定到本机，并通过环境传入随机访问令牌。使用自备卷时，确保服务账户对 /data 有写权限。
 
 ## 环境变量
-`PLATFORM_DATA` 数据目录｜`PLATFORM_TOKEN` 访问令牌（设置后 `/api` 全部需要 `Authorization: Bearer`，`/api/health` 除外）｜`PLATFORM_WORKERS` 并发任务数（默认 2）｜`PLATFORM_RUN_TIMEOUT` 单任务超时（默认 1500 s）｜`PLATFORM_CORS` 允许的跨域来源
+`PLATFORM_DATA` 数据目录｜`PLATFORM_TOKEN` 访问令牌（业务接口始终需要 `Authorization: Bearer`，`/api/health` 除外）｜`PLATFORM_WORKERS` 并发任务数（默认 2）｜`PLATFORM_RUN_TIMEOUT` 单任务超时（默认 1500 s）｜`PLATFORM_CORS` 允许的跨域来源
 
 ## API
 | 方法与路径 | 作用 |
 |---|---|
 | `GET /api/health` | 服务与工具可用性（KiCad、Java、ARM 工具链、cadquery、skidl） |
+| `GET /api/cases` | IIINNOW 案例列表及对应 YAML 规格 |
 | `GET /api/templates` | 模板列表（`lit-fan` 桌面风扇、`ambient-lamp` 桌面氛围灯，均为完整流水线；`blank` 仅 spec 检查） |
 | `POST /api/products` | 创建产品 `{name, template, spec?}` |
 | `GET/DELETE /api/products[/{id}]` | 列表、详情、删除 |
@@ -51,3 +52,9 @@ PLATFORM_TOKEN=换成你的令牌 python3 -m uvicorn server.app:app --host 0.0.0
 - 数据存放在文件系统（无数据库）。
 - 已发布的网页版平台页面受浏览器安全策略限制，不能直接访问本服务；请使用本服务自带的界面，或把网页版部署到同源。
 - 自动布板、结构与固件检查的结果仅作工程参考，须专业复核与实物验证。
+
+严格流水线要求所有选中阶段及其依赖通过。必选阶段因缺工具被跳过时，任务状态为 failed，报告仍会列出原因。
+
+### 规格修订和任务追溯
+
+读取规格会返回 revision。保存规格时可附带读到的 revision，过期时返回 409。任务响应包含 spec_revision，可通过 GET /api/products/{id}/spec/versions/{revision} 获取对应 YAML。任务的 spec 阶段反馈包含问题、严重程度和回流目标。

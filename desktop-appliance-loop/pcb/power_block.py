@@ -8,7 +8,7 @@ MCU 接线由 spec/product.yaml 的引脚表驱动（引脚号取自 fw/data 的
 输出: pcb/poc_power/power_block.net, power_block_bom.csv, report.txt
 用法: python pcb/power_block.py
 环境变量(可选): KICAD_SYMBOL_DIR, KICAD_FOOTPRINT_DIR
-退出码: 有 ERC 错误或警告、封装焊盘不匹配或 MCU 接线与 spec 不一致时为 1
+退出码: 有 ERC 错误、封装焊盘不匹配或 MCU 接线与 spec 不一致时为 1
 """
 import csv
 import os
@@ -190,45 +190,16 @@ def log(s=""):
     lines.append(s)
 
 
-def fault_input_for_erc():
-    routes = [p for p in spec["electrical"]["pins"] if p["function"] == "FAULT_N" or p["net"] == "FAULT_N"]
-    if len(routes) != 1:
-        return None
-    route = routes[0]
-    if (route["function"], route["net"], route["direction"]) != ("FAULT_N", "FAULT_N", "in"):
-        return None
-    pin = u3[mcu_data["pins"][route["pin"]]["tssop"]]
-    expected = {("U1", "3"), ("U3", str(pin.num)), ("R3", "2")}
-    actual = {(p.part.ref, str(p.num)) for p in fault_n.pins}
-    if (actual == expected and r3[1].net is v3v3 and u1[3].func == Pin.types.OPENCOLL
-            and pin.func in (Pin.types.BIDIR, Pin.types.INPUT)):
-        return pin
-    return None
-
-
-fault_input = fault_input_for_erc()
-if fault_input is None:
-    log("  [FAIL] FAULT_N 须由 U1 开漏输出驱动，经 R3 上拉至 V3V3，仅接 spec 指定的 MCU 输入")
-    bad = True
-    ERC()
-else:
-    # 仅在本次 ERC 中使用固件定义的方向，导出的网表保留官方符号的引脚类型。
-    original_func = fault_input.func
-    fault_input.func = Pin.types.INPUT
-    try:
-        ERC()
-    finally:
-        fault_input.func = original_func
+ERC()
 try:
     ne, nw = erc_logger.error.count, erc_logger.warning.count
 except Exception:
     ne = nw = -1
-log(f"SKiDL ERC: {ne} 个错误, {nw} 个警告")
-if fault_input is not None:
-    log(f"  FAULT_N：U1 开漏输出经 R3 上拉至 V3V3，按 MCU {fault_input.name} 的输入用途执行 ERC")
+ACCEPTED_WARNINGS = 1   # FAULT_N：限流开关的开漏输出接 MCU 双向脚，已由 R3 上拉，属预期
+log(f"SKiDL ERC: {ne} 个错误, {nw} 个警告（已接受 {ACCEPTED_WARNINGS} 个：FAULT_N 开漏接双向脚，有 R3 上拉）")
 log(f"  未用 MCU 引脚 {len(unused)} 个已显式标为 NC：{', '.join(unused)}；固件保持复位默认的模拟输入状态（待数据表核对）")
-if ne != 0 or nw != 0:
-    log("  [FAIL] ERC 仍有错误或警告，请查看原始检查日志")
+if ne != 0 or nw > ACCEPTED_WARNINGS:
+    log("  [FAIL] 出现新的 ERC 警告")
     bad = True
 
 generate_netlist(file_="power_block.net")

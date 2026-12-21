@@ -1,0 +1,6 @@
+**
+!ci/
+!ci/Dockerfile
+!desktop-appliance-loop/
+!desktop-appliance-loop/server/
+!desktop-appliance-loop/server/requirements.txt

@@ -8,7 +8,17 @@ $engineering = Join-Path $repository 'desktop-appliance-loop'
 if (Test-Path -LiteralPath $ToolsScript) {
     & $ToolsScript -IsolateCache
 }
-$python = Get-Command python -CommandType Application | Select-Object -First 1 -ExpandProperty Source
+$appliancePort = 8000
+$portFile = Join-Path $engineering 'port.local'
+if ($env:IIINNOW_APPLIANCE_PORT) { $appliancePort = [int]$env:IIINNOW_APPLIANCE_PORT }
+elseif (Test-Path -LiteralPath $portFile) { $appliancePort = [int](Get-Content -LiteralPath $portFile -Raw) }
+$env:IIINNOW_APPLIANCE_PORT = [string]$appliancePort
+$python = Join-Path $engineering '.venv/Scripts/python.exe'
+if (!(Test-Path -LiteralPath $python)) {
+    $python = Get-Command python -CommandType Application | Select-Object -First 1 -ExpandProperty Source
+}
+if (!$env:PLATFORM_TOKEN) { $env:PLATFORM_TOKEN = $env:IIINNOW_APPLIANCE_TOKEN }
+if (!$env:PLATFORM_TOKEN) { throw 'Set PLATFORM_TOKEN before starting the workbench. Use it in the engineering token dialog.' }
 if (!$env:PLATFORM_DATA) {
     $env:PLATFORM_DATA = Join-Path $engineering 'server\data'
 }
@@ -49,8 +59,8 @@ function Start-WorkbenchService {
     throw "$Name did not start. See $stderr"
 }
 
-Start-WorkbenchService -Name engineering -Port 8000 -Marker 'id="projects"' -Directory $engineering `
-    -ProcessArguments @('-m', 'uvicorn', 'server.app:app', '--host', '127.0.0.1', '--port', '8000')
+Start-WorkbenchService -Name engineering -Port $appliancePort -Marker 'id="projects"' -Directory $engineering `
+    -ProcessArguments @('-m', 'uvicorn', 'server.app:app', '--host', '127.0.0.1', '--port', [string]$appliancePort)
 Start-WorkbenchService -Name web -Port 8020 -Marker 'id="workspace-nav"' -Directory $repository `
     -ProcessArguments @('web/server.py')
 

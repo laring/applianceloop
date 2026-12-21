@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+.env.*
+.pio/
+*.kicad_prl
+*.log
+/desktop-appliance-loop/server/data/
+/desktop-appliance-loop/.pipeline-tmp/
+*.local

@@ -84,13 +84,13 @@
   )
   (was_is
   )
-  (routes 
+  (routes
     (resolution um 10)
     (parser
       (host_cad "KiCad's Pcbnew")
       (host_version 10.0.8)
     )
-    (library_out 
+    (library_out
       (padstack "Via[0-1]_650:300_um"
         (shape
           (circle F.Cu 6500 0 0)
@@ -119,7 +119,7 @@
         (attach off)
       )
     )
-    (network_out 
+    (network_out
       (net ATOM_5V
         (wire
           (path F.Cu 3000

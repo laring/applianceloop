@@ -22,7 +22,8 @@ import pcbnew
 import yaml
 from pcbnew import FromMM, ToMM, VECTOR2I
 
-ROOT = Path(__file__).resolve().parent.parent
+SOURCE = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("IIINNOW_PIPELINE_WORKSPACE", SOURCE))
 OUT = ROOT / "pcb/poc_power/board"
 FP_DIR = Path(os.environ.get("KICAD_FOOTPRINT_DIR", "/usr/share/kicad/footprints"))
 JAR = Path(os.environ.get("FREEROUTING_JAR", "/tmp/frt/fr_v2.1.0.jar"))
@@ -83,7 +84,7 @@ power_nets = rules.get("power_nets", [])
 
 def set_routing_classes(target):
     settings = target.GetDesignSettings().m_NetSettings
-    signal = settings.m_DefaultNetClass
+    signal = settings.GetDefaultNetclass() if hasattr(settings, "GetDefaultNetclass") else settings.m_DefaultNetClass
     signal.SetTrackWidth(FromMM(track_mm))
     signal.SetClearance(FromMM(clearance_mm))
     signal.SetViaDiameter(FromMM(via_mm))
@@ -419,8 +420,6 @@ def log(s=""):
 
 # ---------- 布线 → 铺地 → DRC（最多重试 3 次，Freerouting 每次结果略有差异）----------
 def fill_zone_and_drc():
-    import collections
-    import re
     gnd = board.FindNet("GND")
     z = pcbnew.ZONE(board)
     z.SetLayer(pcbnew.B_Cu)
@@ -436,15 +435,16 @@ def fill_zone_and_drc():
     board.BuildConnectivity()
     pcbnew.SaveBoard(str(pcb_path), board)
     drc_path = OUT / "drc_report.txt"
-    if rules:
-        subprocess.run(["kicad-cli", "pcb", "drc", "--severity-all", "--output", str(drc_path), str(pcb_path)],
-                       capture_output=True, text=True, check=True)
-    else:
-        pcbnew.WriteDRCReport(board, str(drc_path), pcbnew.EDA_UNITS_MILLIMETRES, True)
-    txt = drc_path.read_text(encoding="utf-8", errors="ignore")
-    types = collections.Counter(re.findall(r"^\[(\w+)\]:", txt, re.M))
-    return (sum(v for k, v in types.items() if k not in ("lib_footprint_issues", "unconnected_items")),
-            types.get("unconnected_items", 0), types.get("lib_footprint_issues", 0))
+    result = subprocess.run(
+        ["kicad-cli", "pcb", "drc", "--format", "json", "--output", str(drc_path), str(pcb_path)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+    )
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout).strip())
+    data = json.loads(drc_path.read_text(encoding="utf-8"))
+    violations = data["violations"]
+    lib_warn = sum(item["type"] == "lib_footprint_issues" for item in violations)
+    return len(violations) - lib_warn, len(data["unconnected_items"]), lib_warn
 
 
 def design_digest():
@@ -481,6 +481,8 @@ unconnected = viol = lib_warn = None
 if not NO_ROUTE:
     dsn, ses = OUT / "lit_board.dsn", OUT / "lit_board.ses"
     pinned = ROOT / "pcb/reference_route.ses"
+    if not pinned.is_file():
+        pinned = SOURCE / "pcb/reference_route.ses"
     signature = pinned.with_suffix(".sha256")
     validated = False
     if pinned.is_file() and signature.is_file():
@@ -619,7 +621,12 @@ try:
     ax.add_patch(Polygon(outline_k, closed=True, fc="#e8f3e8", ec="k", lw=1.2))
     for t in tracks:
         if t.Type() == pcbnew.PCB_VIA_T:
-            p = t.GetPosition(); ax.add_patch(Circle((ToMM(p.x), ToMM(p.y)), ToMM(t.GetWidth()) / 2, fc="gold", ec="k", lw=0.3))
+            p = t.GetPosition()
+            try:
+                width = t.GetWidth(pcbnew.F_Cu)
+            except TypeError:
+                width = t.GetWidth()
+            ax.add_patch(Circle((ToMM(p.x), ToMM(p.y)), ToMM(width) / 2, fc="gold", ec="k", lw=0.3))
         else:
             a, b = t.GetStart(), t.GetEnd()
             ax.plot([ToMM(a.x), ToMM(b.x)], [ToMM(a.y), ToMM(b.y)],

@@ -1,0 +1,40 @@
+{
+  "spec_version": "v0.1",
+  "spec_sha256": "b8a6d9f761db4d39f05820946f589e546dcf90202678b85438e1869176721d52",
+  "reference_frame_mm": [
+    92.0,
+    25.0,
+    92.0
+  ],
+  "axis_center_z_mm": 139.0538238691624,
+  "mating_plane_y_mm": 0,
+  "width_depth_height_mm": [
+    138.107647738324,
+    45.0000002,
+    138.10764773832398
+  ],
+  "absolute_z_range_mm": [
+    69.999999999998,
+    208.107647738322
+  ],
+  "nominal_rim_wall_mm": 2.0,
+  "solid_counts": {
+    "front": 1,
+    "rear": 1,
+    "assembly": 2
+  },
+  "overlap_volume_mm3": {
+    "front_rear": 0.0,
+    "front_frame": 0.0,
+    "rear_frame": 0.0
+  },
+  "assumptions": {
+    "axial_allowance_each_side_mm": 10.0,
+    "rib_count_per_guard": 36,
+    "rib_width_mm": 1.8,
+    "front_and_rear_twist_deg": [
+      36,
+      18
+    ]
+  }
+}

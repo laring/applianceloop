@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SHARED = ["scripts/run_all.py", "scripts/gen_pins.py", "scripts/setup_tools.sh", "scripts/sync_bom.py",
+SHARED = ["scripts/run_all.py", "scripts/kicad_tools.py", "scripts/gen_pins.py", "scripts/setup_tools.sh", "scripts/sync_bom.py",
           "pcb/build_board.py", "fw/tools", "fw/data", "fw/include/stm32c0xx_hal_conf.h"]
 IGN = shutil.ignore_patterns("__pycache__", "*.pyc")
 

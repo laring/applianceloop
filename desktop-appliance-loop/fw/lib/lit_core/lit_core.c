@@ -1,132 +1,99 @@
 #include "lit_core.h"
 #include "lit_config.h"
 
-static void stop_fan(lit_core_t *c, lit_fault_t fault)
+static uint32_t elapsed(uint32_t value, uint32_t delta, uint32_t limit)
 {
-    const bool faulted = fault != LIT_FAULT_NONE;
-    c->out = (lit_outputs_t){
-        .led_on = faulted,
-        .state = faulted ? LIT_STATE_FAULT : LIT_STATE_OFF,
-        .fault = fault,
-    };
-    c->target_permille = 0;
-    c->stall_ms = 0;
-    c->oc_ms = 0;
-    c->led_mode = faulted ? LED_MODE_FAST : LED_MODE_OFF;
-    c->flash_left = 0;
-    c->led_t = faulted ? LIT_LED_FAULT_HALF_MS : 0;
+    return delta >= limit - value ? limit : value + delta;
 }
 
-static void select_speed(lit_core_t *c, lit_state_t state)
+static void enter(lit_core_t *core, lit_state_t state, lit_fault_t fault)
 {
-    const bool low = state == LIT_STATE_LOW;
-    c->out.state = state;
-    c->out.fan_en = 1;
-    c->target_permille = low ? LIT_DUTY_LOW_PERMILLE : LIT_DUTY_HIGH_PERMILLE;
-    c->out.led_on = 0;
-    c->led_mode = LED_MODE_FLASH;
-    c->flash_left = low ? 1 : 2;
-    c->led_t = LIT_LED_FLASH_OFF_MS;
+    const uint8_t was_running = core->outputs.fan_en;
+    core->outputs.state = state;
+    core->outputs.fault = fault;
+    core->outputs.fan_en = state == LIT_STATE_LOW || state == LIT_STATE_HIGH;
+    if (!core->outputs.fan_en) core->outputs.duty_permille = 0;
+    if (!was_running || !core->outputs.fan_en) {
+        core->tach_silence_ms = 0;
+        core->fault_low_ms = 0;
+    }
+    core->led_ms = 0;
 }
 
-static bool timer_expired(uint32_t *elapsed, uint32_t dt_ms, uint32_t limit)
+static uint8_t pressed(lit_core_t *core, uint32_t dt, uint8_t input)
 {
-    if (dt_ms >= limit - *elapsed) {
-        return true;
+    if (input != core->button_candidate) {
+        core->button_candidate = input;
+        core->button_ms = 0;
     }
-    *elapsed += dt_ms;
-    return false;
+    core->button_ms = elapsed(core->button_ms, dt, LIT_BTN_DEBOUNCE_MS);
+    if (core->button_ms < LIT_BTN_DEBOUNCE_MS || input == core->button_stable) return 0;
+    core->button_stable = input;
+    return input;
 }
 
-static lit_fault_t running_fault(lit_core_t *c, uint32_t dt_ms, const lit_inputs_t *in)
+static void update_led(lit_core_t *core, uint32_t dt)
 {
-    if (in->fault_n) {
-        c->oc_ms = 0;
-    } else if (timer_expired(&c->oc_ms, dt_ms, LIT_OC_DEBOUNCE_MS)) {
-        return LIT_FAULT_OVERCURRENT;
-    }
-
-    if (in->tach_pulses) {
-        c->stall_ms = 0;
-    } else if (timer_expired(&c->stall_ms, dt_ms, LIT_STALL_TIMEOUT_MS)) {
-        return LIT_FAULT_STALL;
-    }
-    return LIT_FAULT_NONE;
-}
-
-static void update_led(lit_core_t *c, uint32_t dt_ms)
-{
-    if (c->led_mode == LED_MODE_FAST && dt_ms >= (uint32_t)c->led_t) {
-        dt_ms -= (uint32_t)c->led_t;
-        if ((dt_ms / LIT_LED_FAULT_HALF_MS) % 2U == 0U) {
-            c->out.led_on = !c->out.led_on;
-        }
-        c->led_t = (int32_t)(LIT_LED_FAULT_HALF_MS - dt_ms % LIT_LED_FAULT_HALF_MS);
-        return;
-    }
-
-    while (c->led_mode == LED_MODE_FLASH && dt_ms >= (uint32_t)c->led_t) {
-        dt_ms -= (uint32_t)c->led_t;
-        c->out.led_on = !c->out.led_on;
-        if (c->out.led_on) {
-            c->flash_left--;
-            if (c->flash_left == 0) {
-                c->led_mode = LED_MODE_STEADY;
-                return;
-            }
-        }
-        c->led_t = c->out.led_on ? LIT_LED_FLASH_ON_MS : LIT_LED_FLASH_OFF_MS;
-    }
-
-    if (c->led_mode == LED_MODE_FLASH || c->led_mode == LED_MODE_FAST) {
-        c->led_t -= (int32_t)dt_ms;
+    lit_outputs_t *outputs = &core->outputs;
+    if (outputs->state == LIT_STATE_FAULT) {
+        const uint32_t period = 2U * LIT_LED_FAULT_HALF_MS;
+        core->led_ms = (core->led_ms + dt % period) % period;
+        outputs->led_on = core->led_ms < LIT_LED_FAULT_HALF_MS;
+    } else if (outputs->fan_en) {
+        const uint32_t period = LIT_LED_FLASH_ON_MS + LIT_LED_FLASH_OFF_MS;
+        const uint32_t limit = period * (outputs->state == LIT_STATE_HIGH ? 2U : 1U);
+        core->led_ms = elapsed(core->led_ms, dt, limit);
+        outputs->led_on = core->led_ms == limit || core->led_ms % period < LIT_LED_FLASH_ON_MS;
+    } else {
+        outputs->led_on = 0;
     }
 }
 
-void lit_core_init(lit_core_t *c)
+void lit_core_init(lit_core_t *core)
 {
-    *c = (lit_core_t){0};
+    *core = (lit_core_t){0};
 }
 
-void lit_core_step(lit_core_t *c, uint32_t dt_ms, const lit_inputs_t *in)
+void lit_core_step(lit_core_t *core, uint32_t dt, const lit_inputs_t *inputs)
 {
-    const bool pressed = button_step(&c->btn, dt_ms, in->button_raw != 0,
-                                     LIT_BTN_DEBOUNCE_MS);
-    if (c->out.state == LIT_STATE_FAULT) {
-        if (pressed && in->fault_n) {
-            stop_fan(c, LIT_FAULT_NONE);
-        } else {
-            update_led(c, dt_ms);
-        }
-        return;
-    }
+    lit_outputs_t *outputs = &core->outputs;
+    const uint8_t was_running = outputs->fan_en;
+    lit_state_t previous = outputs->state;
 
-    /* Check the running fan before allowing a simultaneous press to change modes. */
-    if (c->out.fan_en) {
-        const lit_fault_t fault = running_fault(c, dt_ms, in);
-        if (fault != LIT_FAULT_NONE) {
-            stop_fan(c, fault);
-            return;
+    if (pressed(core, dt, inputs->button_raw != 0)) {
+        switch (outputs->state) {
+        case LIT_STATE_OFF:
+            if (inputs->fault_n) enter(core, LIT_STATE_LOW, LIT_FAULT_NONE);
+            else enter(core, LIT_STATE_FAULT, LIT_FAULT_OVERCURRENT);
+            break;
+        case LIT_STATE_LOW:
+            enter(core, LIT_STATE_HIGH, LIT_FAULT_NONE);
+            break;
+        case LIT_STATE_HIGH:
+            enter(core, LIT_STATE_OFF, LIT_FAULT_NONE);
+            break;
+        case LIT_STATE_FAULT:
+            if (inputs->fault_n) enter(core, LIT_STATE_OFF, LIT_FAULT_NONE);
+            break;
         }
     }
+    if (outputs->fan_en) {
+        const uint32_t step = was_running ? dt : 0;
+        core->fault_low_ms = inputs->fault_n ? 0 : elapsed(core->fault_low_ms, step, LIT_OC_DEBOUNCE_MS);
+        core->tach_silence_ms = inputs->tach_pulses ? 0 : elapsed(core->tach_silence_ms, step, LIT_STALL_TIMEOUT_MS);
+        if (core->fault_low_ms == LIT_OC_DEBOUNCE_MS) enter(core, LIT_STATE_FAULT, LIT_FAULT_OVERCURRENT);
+        else if (core->tach_silence_ms == LIT_STALL_TIMEOUT_MS) enter(core, LIT_STATE_FAULT, LIT_FAULT_STALL);
+        else {
+            const uint16_t target = outputs->state == LIT_STATE_LOW ? LIT_DUTY_LOW_PERMILLE : LIT_DUTY_HIGH_PERMILLE;
+            const uint32_t remaining = target - outputs->duty_permille;
+            const uint64_t increment = (uint64_t)step * LIT_RAMP_PERMILLE_PER_MS;
+            outputs->duty_permille += (uint16_t)(increment < remaining ? increment : remaining);
+        }
+    }
+    update_led(core, previous == outputs->state ? dt : 0);
+}
 
-    if (pressed) {
-        if (c->out.state == LIT_STATE_HIGH) {
-            stop_fan(c, LIT_FAULT_NONE);
-        } else {
-            select_speed(c, c->out.state == LIT_STATE_OFF ? LIT_STATE_LOW : LIT_STATE_HIGH);
-        }
-        return;
-    }
-
-    if (c->out.fan_en) {
-        const uint32_t slope = LIT_RAMP_PERMILLE_PER_MS;
-        const uint32_t remaining = c->target_permille - c->out.duty_permille;
-        if (dt_ms >= (remaining + slope - 1U) / slope) {
-            c->out.duty_permille = c->target_permille;
-        } else {
-            c->out.duty_permille += (uint16_t)(dt_ms * slope);
-        }
-        update_led(c, dt_ms);
-    }
+const lit_outputs_t *lit_core_outputs(const lit_core_t *core)
+{
+    return &core->outputs;
 }

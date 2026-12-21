@@ -2,9 +2,13 @@
 # 不依赖 PlatformIO 的独立编译检查：ST 官方 HAL + CMSIS + arm-none-eabi-gcc
 # 用法: sh fw/tools/arm_build_check.sh      （首次会从 GitHub 克隆 ST 官方库到 $ST_DIR，默认 /tmp/st）
 set -e
-FW="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -n "${IIINNOW_PIPELINE_WORKSPACE:-}" ]; then
+  FW="$IIINNOW_PIPELINE_WORKSPACE/fw"
+else
+  FW="$(cd "$(dirname "$0")/.." && pwd)"
+fi
 ST="${ST_DIR:-/tmp/st}"
-mkdir -p "$ST"
+[ -d "$ST" ] || mkdir -p "$ST"
 for r in stm32c0xx_hal_driver cmsis_device_c0 cmsis-core; do
   if [ ! -d "$ST/$r" ]; then          # 原子写入：先克隆到临时目录再整体改名，并行任务不会互相踩
     t="$ST/.$r.$$"
@@ -12,8 +16,9 @@ for r in stm32c0xx_hal_driver cmsis_device_c0 cmsis-core; do
   fi
 done
 HAL="$ST/stm32c0xx_hal_driver"; DEV="$ST/cmsis_device_c0"; CORE="$ST/cmsis-core/CMSIS/Core"
-OUT="${OUT_DIR:-/tmp/lit_fw_build}"; rm -rf "$OUT"; mkdir -p "$OUT"
-python3 "$FW/../scripts/gen_pins.py" >/dev/null
+OUT="${OUT_DIR:-/tmp/lit_fw_build}"
+[ -d "$OUT" ] || mkdir "$OUT"
+"${IIINNOW_PIPELINE_PYTHON:-python3}" "$FW/../scripts/gen_pins.py" >/dev/null
 BASE="-mcpu=cortex-m0plus -mthumb -Os -g -ffunction-sections -fdata-sections -DSTM32C011xx -DUSE_HAL_DRIVER"
 EXTRA_HAL=""
 for module in "$@"; do

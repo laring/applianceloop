@@ -1,9 +1,11 @@
 import os, subprocess, sys, tempfile, time
-os.environ["PLATFORM_DATA"] = tempfile.mkdtemp()
+DATA = tempfile.TemporaryDirectory()
+os.environ["PLATFORM_DATA"] = DATA.name
+os.environ["PLATFORM_TOKEN"] = "disposable-test-token"
 from fastapi.testclient import TestClient
 from server import app as A
 
-c = TestClient(A.app)
+c = TestClient(A.app, headers={"Authorization": "Bearer disposable-test-token"})
 
 
 def mk(name="测试产品", tpl="blank"):
@@ -23,6 +25,10 @@ def wait(rid, t=20):
 
 def test_health_and_templates():
     assert c.get("/api/health").json()["ok"]
+    assert c.get("/api/cases", headers={"Authorization": ""}).status_code == 401
+    cases = c.get("/api/cases").json()["cases"]
+    assert [item["template"] for item in cases] == ["lit-fan", "ambient-lamp", "desktop-humidifier"]
+    assert all(A.yaml.safe_load(item["spec"])["meta"] for item in cases)
     assert {t["id"] for t in c.get("/api/templates").json()} >= {"lit-fan", "ambient-lamp", "blank"}
 
 
@@ -64,10 +70,12 @@ def test_only_one_active_run_per_product(monkeypatch):
 
 def test_auth_token(monkeypatch):
     monkeypatch.setattr(A, "TOKEN", "secret")
-    assert c.get("/api/products").status_code == 401
+    assert c.get("/api/products", headers={"Authorization": ""}).status_code == 401
     assert c.get("/api/products", headers={"Authorization": "Bearer wrong"}).status_code == 401
     assert c.get("/api/products", headers={"Authorization": "Bearer secret"}).status_code == 200
     assert c.get("/api/health").status_code == 200
+    monkeypatch.setattr(A, "TOKEN", "")
+    assert c.get("/api/products").status_code == 503
 
 
 def test_expand_dependencies():
@@ -84,6 +92,77 @@ def test_lamp_workspace_is_assembled_from_shared_and_specific_parts():
     assert not (ws / "pcb/power_block.py").exists()                                           # 不带风扇专属件
     assert "ring_radius_mm" in c.get(f"/api/products/{pid}/spec").json()["spec"]
 
+
+def test_spec_revisions_preserve_run_inputs():
+    pid = mk()
+    route = f"/api/products/{pid}/spec"
+    initial = c.get(route).json()
+    assert len(initial["revision"]) == 64
+
+    updated = c.put(route, json={**initial, "spec": initial["spec"] + "\n# reviewed\n"})
+    assert updated.status_code == 200
+    revision = updated.json()["revision"]
+    assert revision != initial["revision"]
+    stale = c.put(route, json={**initial, "spec": initial["spec"] + "\n# stale edit\n"})
+    assert stale.status_code == 409
+    assert c.get(route).json()["revision"] == revision
+    assert c.get(route + "/versions/" + initial["revision"]).json() == initial
+
+    queued = c.post(f"/api/products/{pid}/runs", json={})
+    assert queued.status_code == 202
+    assert queued.json()["spec_revision"] == revision
+    done = wait(queued.json()["id"])
+    assert done["status"] == "done"
+    assert done["spec_revision"] == revision
+    current = c.get(route).json()
+    later = c.put(route, json={**current, "spec": current["spec"] + "\n# next revision\n"})
+    assert later.status_code == 200
+    assert c.get(route + "/versions/" + revision).json() == current
+
+
+
+def test_stage_three_constraints_revisions_and_checks():
+    pid = mk("约束验收风扇", "lit-fan")
+    root = f"/api/products/{pid}"
+    route = root + "/constraints"
+    initial = c.get(route).json()
+    fields = {item["key"]: item for item in initial["fields"]}
+    assert fields["mech.fan_frame.size_mm"]["value"] == 92
+    assert fields["firmware.startup_state"]["value"] == "off"
+    assert any(item["id"] == "Q21" and item["text"] for item in initial["market_questions"])
+    invalid = c.put(route, json={"revision": initial["revision"], "changes": {"not.a.constraint": 1}})
+    assert invalid.status_code == 422
+
+    updated = c.put(route, json={"revision": initial["revision"], "changes": {"mech.fan_frame.size_mm": 180}})
+    assert updated.status_code == 200, updated.text
+    version = updated.json()["revision"]
+    assert c.get(route + "/versions/" + initial["revision"]).json() == initial
+    assert c.get(route + "/versions/" + version).json() == updated.json()
+    spec = c.get(root + "/spec").json()["spec"]
+    parsed = A.yaml.safe_load(spec)
+    assert parsed["mech"]["fan_frame"]["size_mm"] == parsed["electrical"]["load"]["fan"]["size_mm"] == 180
+    assert "# Q17" in spec
+
+    conflict = c.put(route, json={"revision": initial["revision"], "changes": {"mech.fan_frame.size_mm": 93}})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "REVISION_CONFLICT"
+    conflict = c.post(root + "/runs", json={"revision": initial["revision"], "stages": ["spec", "pins"]})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "REVISION_CONFLICT"
+
+    queued = c.post(root + "/runs", json={"revision": version, "stages": ["spec", "pins"]})
+    assert queued.status_code == 202, queued.text
+    failure = wait(queued.json()["id"])
+    assert failure["status"] == "failed" and failure["spec_revision"] == version
+    assert any(item["name"] == "spec" and item["status"] == "FAIL" and item["feedback"] for item in failure["stages"])
+
+    restored = c.put(route, json={"revision": version, "changes": {"mech.fan_frame.size_mm": 92}})
+    assert restored.status_code == 200, restored.text
+    queued = c.post(root + "/runs", json={"revision": restored.json()["revision"], "stages": ["spec", "pins"]})
+    assert queued.status_code == 202, queued.text
+    passed = wait(queued.json()["id"])
+    assert passed["status"] == "done" and passed["spec_revision"] == restored.json()["revision"]
+    assert {item["name"] for item in passed["stages"] if item["status"] == "PASS"} >= {"spec", "pins"}
 
 def test_humidifier_pipeline_keeps_its_dependencies_and_review_fields(monkeypatch):
     pid = mk("加湿器验收", "desktop-humidifier")
@@ -103,7 +182,7 @@ def test_humidifier_pipeline_keeps_its_dependencies_and_review_fields(monkeypatc
     response = c.post(prefix + "/runs", json={"stages": ["assembly"]})
     assert response.status_code == 202
     result = response.json()
-    assert [stage["name"] for stage in result["stages"]] == ["tools", "spec", "pins", "netlist", "board", "assembly"]
+    assert result["status"] == "queued"
     assert result["only"] == ["spec", "pins", "netlist", "board", "assembly"]
 
 
