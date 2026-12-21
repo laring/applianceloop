@@ -328,7 +328,6 @@ async function init() {
   state.token = sessionStorage.getItem("vpes-token") || sessionStorage.getItem("tk") || "";
   notice();
   data("/health").then(health => {
-    $("token-button").hidden = !health.auth;
     const tools = Object.entries(health.tools);
     const ready = tools.filter(([, ok]) => ok).length;
     $("connection-dot").classList.toggle("ready", ready === tools.length);
