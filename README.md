@@ -4,7 +4,7 @@
 
 ## 独立工程与 IIINNOW 集成
 
-本仓库独立维护硬件流水线、工程验证台和 [FastAPI 服务](desktop-appliance-loop/server/README.md)。IIINNOW 与本仓库并排检出，通过本机服务调用案例、规格和任务。全量启动器会配置令牌。独立启动时按提示设置本次访问令牌，或预先设置 PLATFORM_TOKEN。点击验证台的「访问令牌」输入相同值。Windows 启动器优先读取 IIINNOW_APPLIANCE_PORT，其次读取 desktop-appliance-loop/port.local，默认使用 8000。
+本仓库独立维护硬件流水线、工程验证台和 [FastAPI 服务](desktop-appliance-loop/server/README.md)。IIINNOW 与本仓库并排检出，通过本机服务调用案例、规格和任务。Windows 启动器允许本机浏览器直接进入工程验证，双击 `Open-Workbench.cmd` 即可打开。IIINNOW 网关继续使用内部令牌访问 API。Windows 启动器优先读取 IIINNOW_APPLIANCE_PORT，其次读取 desktop-appliance-loop/port.local，默认使用 8000。
 
 在 desktop-appliance-loop 下创建 .venv 并安装 server/requirements.txt。在虚拟环境中执行 python -m pytest -q server/tests 和 python scripts/run_all.py --only spec,pins --require-pass。完整硬件检查由本仓库 Jenkinsfile 调用 ci/hardware.sh。工作区默认保存在 server/data，可用 PLATFORM_DATA 指向持久化目录。
 

@@ -1,4 +1,5 @@
 param(
+    [switch]$Open,
     [string]$ToolsScript = 'D:\Codex\applianceloop-tools\Enable-ApplianceLoop.ps1'
 )
 
@@ -42,21 +43,19 @@ function Start-WorkbenchService {
     }
 
     $stderr = Join-Path $logs "$Name.err.log"
+    $previousMode = $env:APPLIANCE_LOCAL_WORKBENCH
     $previousToken = $env:PLATFORM_TOKEN
     try {
         if ($Name -eq 'engineering') {
+            $env:APPLIANCE_LOCAL_WORKBENCH = '1'
             if (!$env:PLATFORM_TOKEN) { $env:PLATFORM_TOKEN = $env:IIINNOW_APPLIANCE_TOKEN }
-            if (!$env:PLATFORM_TOKEN) {
-                $secret = Read-Host 'Set a private access token for this session, then enter it in the workbench' -AsSecureString
-                if (!$secret.Length) { throw 'A non-empty token is required.' }
-                $env:PLATFORM_TOKEN = [Net.NetworkCredential]::new('', $secret).Password
-            }
         } else {
             $env:PLATFORM_TOKEN = $null
         }
         $process = Start-Process -FilePath $python -ArgumentList $ProcessArguments -WorkingDirectory $Directory -WindowStyle Hidden -PassThru `
             -RedirectStandardOutput (Join-Path $logs "$Name.log") -RedirectStandardError $stderr
     } finally {
+        $env:APPLIANCE_LOCAL_WORKBENCH = $previousMode
         $env:PLATFORM_TOKEN = $previousToken
     }
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -73,6 +72,10 @@ function Start-WorkbenchService {
 
 Start-WorkbenchService -Name engineering -Port $appliancePort -Marker 'id="projects"' -Directory $engineering `
     -ProcessArguments @('-m', 'uvicorn', 'server.app:app', '--host', '127.0.0.1', '--port', [string]$appliancePort)
+if ($Open) {
+    Start-Process -FilePath "http://127.0.0.1:$appliancePort/"
+    return
+}
 Start-WorkbenchService -Name web -Port 8020 -Marker 'id="workspace-nav"' -Directory $repository `
     -ProcessArguments @('web/server.py')
 

@@ -11,7 +11,13 @@ PLATFORM_TOKEN=换成你的令牌 python3 -m uvicorn server.app:app --host 127.0
 容器：`docker build -f server/Dockerfile -t vertical-platform .`。容器使用非 root 账户，推荐把端口映射限定到本机，并通过环境传入随机访问令牌。使用自备卷时，确保服务账户对 /data 有写权限。
 
 ## 环境变量
-`PLATFORM_DATA` 数据目录｜`PLATFORM_TOKEN` 访问令牌（业务接口始终需要 `Authorization: Bearer`，`/api/health` 除外）｜`PLATFORM_WORKERS` 并发任务数（默认 2）｜`PLATFORM_RUN_TIMEOUT` 单任务超时（默认 1500 s）｜`PLATFORM_CORS` 允许的跨域来源
+`PLATFORM_DATA` 数据目录｜`PLATFORM_TOKEN` 访问令牌（业务接口默认需要 `Authorization: Bearer`，`/api/health` 除外）｜`PLATFORM_WORKERS` 并发任务数（默认 2）｜`PLATFORM_RUN_TIMEOUT` 单任务超时（默认 1500 s）｜`PLATFORM_CORS` 允许的跨域来源
+
+Windows 本机启动器设置 `APPLIANCE_LOCAL_WORKBENCH=1`，允许从 `127.0.0.1` 直接打开同源工作台，无需手动输入令牌。该模式仅用于可信的本机环境，本机程序也可以模拟浏览器请求。NAS、容器和反向代理部署请保持此选项关闭。
+
+## 产品定义说明与 AI 优化
+
+工作台在本机解析编辑中的 YAML。点击说明或本地检查结果可定位到原文。点击「生成建议」后，服务向本机 IIINNOW 工程网关（127.0.0.1 的 8765 端口）请求当前模型，仅提交优化目标和允许修改的字段。请先在 IIINNOW 设置中配置模型。不会提交整份 YAML 或确认记录。模型建议不代表测试结论。勾选应用后可撤销，点击「保存定义」才写入项目。
 
 ## API
 | 方法与路径 | 作用 |

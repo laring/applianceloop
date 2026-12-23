@@ -23,6 +23,34 @@ def wait(rid, t=20):
     raise AssertionError("任务超时")
 
 
+def test_local_workbench_only_for_direct_browser_requests(monkeypatch):
+    import pytest
+    from fastapi import HTTPException, Request
+
+    def request(method="GET", host="127.0.0.1:8010", client="127.0.0.1", **extra):
+        headers = {"host": host, "sec-fetch-site": "same-origin", "x-appliance-workbench": "1", **extra}
+        return Request({"type": "http", "method": method, "server": ("127.0.0.1", 8010),
+                        "client": (client, 45000), "headers": [(k.encode(), v.encode()) for k, v in headers.items()]})
+
+    monkeypatch.setattr(A, "LOCAL_WORKBENCH", False)
+    with pytest.raises(HTTPException) as denied:
+        A.auth(request(), "")
+    assert denied.value.status_code == 401
+
+    monkeypatch.setattr(A, "LOCAL_WORKBENCH", True)
+    A.auth(request(), "")
+    A.auth(request("POST", origin="http://127.0.0.1:8010"), "")
+    for req in (request("POST"), request(host="other.test:8010"), request(client="192.168.1.2"),
+                request(origin="http://other.test"), request(forwarded="for=192.168.1.2"),
+                request(**{"x-forwarded-for": "127.0.0.1"}), request(**{"sec-fetch-site": "cross-site"}),
+                request(**{"x-appliance-workbench": ""})):
+        with pytest.raises(HTTPException) as denied:
+            A.auth(req, "")
+        assert denied.value.status_code == 401
+    monkeypatch.setattr(A, "TOKEN", "")
+    A.auth(request(), "")
+
+
 def test_health_and_templates():
     assert c.get("/api/health").json()["ok"]
     assert c.get("/api/cases", headers={"Authorization": ""}).status_code == 401
@@ -58,6 +86,18 @@ def test_unknown_stage_and_path_traversal():
     assert c.get(f"/api/products/{pid}/files/%2e%2e/%2e%2e/meta.json").status_code in (404, 400)
     assert c.get("/api/products/..%2f..%2fetc/spec").status_code == 404
     assert c.get("/api/products/NOPE/spec").status_code == 404
+
+
+def test_delete_only_selected_project():
+    first = mk("same name")
+    second = mk("same name")
+    url = f"/api/products/{first}"
+    assert c.delete(url, headers={"Authorization": ""}).status_code == 401
+    assert c.delete(url).json() == {"deleted": first}
+    assert c.get(url).status_code == c.delete(url).status_code == 404
+    ids = {p["id"] for p in c.get("/api/products").json()}
+    assert first not in ids and second in ids
+    assert c.get(f"/api/products/{second}/spec").status_code == 200
 
 
 def test_only_one_active_run_per_product(monkeypatch):

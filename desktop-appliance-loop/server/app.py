@@ -3,7 +3,8 @@
 - 产品工作区：由模板复制出独立目录，spec 可在线编辑
 - 流水线任务：异步运行 scripts/run_all.py，实时回传各阶段状态；同一产品同时只允许一个任务
 - 产物：报告、Gerber 压缩包、PCB、STEP 等，下载有路径与类型限制
-环境变量: PLATFORM_DATA 数据目录；PLATFORM_TOKEN 访问令牌（业务 API 必须提供 Bearer）；
+环境变量: PLATFORM_DATA 数据目录；PLATFORM_TOKEN 访问令牌（业务 API 默认要求 Bearer）；
+          APPLIANCE_LOCAL_WORKBENCH=1 允许本机回环地址的同源工作台免输令牌；
           PLATFORM_WORKERS 并发任务数（默认 2）；PLATFORM_RUN_TIMEOUT 单任务超时秒数（默认 1500）；
           PLATFORM_CORS 允许的跨域来源（逗号分隔，默认不开）
 启动: python -m uvicorn server.app:app --host 127.0.0.1 --port 8000
@@ -31,9 +32,10 @@ from pathlib import Path
 from typing import Optional
 
 from .constraints import apply_changes, projection
+from . import spec_assistant
 
 import yaml
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -95,13 +97,43 @@ STAGE_ARTIFACTS = {
 ALLOWED_EXT = {".md", ".txt", ".png", ".zip", ".step", ".kicad_pcb", ".csv", ".yaml", ".h", ".json", ".net"}
 PID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 
+LOCAL_WORKBENCH = os.environ.get("APPLIANCE_LOCAL_WORKBENCH") == "1"
 app = FastAPI(title="垂直工程平台", version="0.1")
 if os.environ.get("PLATFORM_CORS"):
     app.add_middleware(CORSMiddleware, allow_origins=os.environ["PLATFORM_CORS"].split(","),
                        allow_methods=["*"], allow_headers=["*"])
 
 
-def auth(authorization: str = Header(default="")):
+if LOCAL_WORKBENCH:
+    @app.middleware("http")
+    async def protect_workbench_frames(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Content-Security-Policy"] = (
+            "frame-ancestors 'self' http://127.0.0.1:8020 http://localhost:8020"
+        )
+        return response
+
+
+def local_workbench(request: Request):
+    """Allow only the local UI on its own loopback origin, never a forwarded request."""
+    server = request.scope.get("server")
+    if not server or server[0] != "127.0.0.1" or not request.client or request.client.host != "127.0.0.1":
+        return False
+    host = request.headers.get("host")
+    if host not in (f"127.0.0.1:{server[1]}", f"localhost:{server[1]}"):
+        return False
+    headers = request.headers
+    if any(key == "forwarded" or key.startswith("x-forwarded-") for key in headers):
+        return False
+    origin = headers.get("origin")
+    if (origin is not None or request.method not in ("GET", "HEAD")) and origin != f"http://{host}":
+        return False
+    return headers.get("sec-fetch-site") == "same-origin" and headers.get("x-appliance-workbench") == "1"
+
+
+def auth(request: Request, authorization: str = Header(default="")):
+    if LOCAL_WORKBENCH and not authorization and local_workbench(request):
+        return
     if not TOKEN:
         raise HTTPException(503, "服务尚未配置访问令牌")
     if not secrets.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
@@ -358,6 +390,28 @@ def get_spec_version(pid: str, revision: str):
 class SpecBody(BaseModel):
     spec: str
     revision: Optional[str] = None
+
+
+class OptimizationBody(SpecBody):
+    goal: str = Field(default="", max_length=500)
+
+
+@app.post("/api/products/{pid}/spec/explain", dependencies=[Depends(auth)])
+def explain_spec(pid: str, body: SpecBody):
+    pdir(pid)
+    if len(body.spec.encode("utf-8")) > MAX_SPEC:
+        raise HTTPException(413, "产品定义超过大小限制")
+    return spec_assistant.inspect_draft(body.spec)[0]
+
+
+@app.post("/api/products/{pid}/spec/optimize", dependencies=[Depends(auth)])
+def optimize_spec(pid: str, body: OptimizationBody):
+    pdir(pid)
+    if not LOCAL_WORKBENCH:
+        raise HTTPException(503, "此服务未启用本机 IIINNOW 模型连接。")
+    if len(body.spec.encode("utf-8")) > MAX_SPEC:
+        raise HTTPException(413, "产品定义超过大小限制")
+    return spec_assistant.optimize(body.spec, body.goal.strip())
 
 
 @app.put("/api/products/{pid}/spec", dependencies=[Depends(auth)])

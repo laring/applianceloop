@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VPES · 工程验证</title>
   <link rel="stylesheet" href="./workbench.css">
+  <script defer src="./spec-guide.js"></script>
   <script defer src="./workbench.js"></script>
 </head>
 <body>
@@ -20,7 +21,7 @@
       </details>
     </aside>
     <main>
-      <div class="topbar"><span>项目工作区 <span aria-hidden="true">/</span> 工程验证</span><button id="token-button" class="quiet">访问令牌</button></div>
+      <div class="topbar"><span>项目工作区 <span aria-hidden="true">/</span> 工程验证</span><button id="token-button" class="quiet" hidden>访问令牌</button></div>
       <div class="main-content">
         <p id="notice" class="notice" role="status" hidden></p>
         <section id="empty" class="empty-state"><h1>工程验证</h1><p id="empty-text">正在连接项目工作区…</p></section>
@@ -47,9 +48,26 @@
             </div>
           </section>
           <section id="definition" class="panel" hidden>
-            <div class="section-heading"><h2>产品定义</h2><button id="save-spec" class="primary">保存定义</button></div>
-            <label class="editor-label" for="spec">product.yaml</label>
-            <textarea id="spec" spellcheck="false"></textarea>
+            <div class="section-heading">
+              <h2>产品定义</h2>
+              <div class="spec-actions">
+                <button class="quiet" id="undo-ai" hidden>撤销优化</button>
+                <button class="secondary" id="optimize-spec"><span aria-hidden="true">✦</span> AI 优化</button>
+                <button id="save-spec" class="primary">保存定义</button>
+              </div>
+            </div>
+            <div class="spec-grid">
+              <div class="spec-source">
+                <div class="section-heading"><label for="spec">product.yaml</label><span id="draft-status"></span></div>
+                <textarea id="spec" spellcheck="false" wrap="off" aria-describedby="spec-hint"></textarea>
+                <p id="spec-hint">缩进表示层级，# 后面是注释。点击任意一行查看说明。</p>
+              </div>
+              <aside id="guide" aria-label="产品定义说明">
+                <div class="section-heading"><h2>产品定义说明</h2><button class="quiet" id="check-draft" aria-expanded="false">本地检查</button></div>
+                <div id="field-help"></div>
+                <div id="guide-list" aria-live="polite"></div>
+              </aside>
+            </div>
           </section>
           <section id="questions" class="panel" hidden>
             <div class="section-heading"><h2>待确认项</h2></div>
@@ -63,6 +81,19 @@
       </div>
     </main>
   </div>
+  <dialog id="ai-dialog" aria-labelledby="ai-title">
+    <h2 id="ai-title">AI 优化产品定义</h2>
+    <label for="ai-goal">优化目标（可选）</label>
+    <input id="ai-goal" maxlength="500" placeholder="例如，让每条需求都有明确的验收方法">
+    <p class="ai-hint">生成时将目标和可优化的需求、外观、结构、功能及成本字段发送给 IIINNOW 配置的模型。建议需核对，应用后仍需手动保存。</p>
+    <div id="ai-status" role="status"></div>
+    <div id="ai-changes"></div>
+    <div class="dialog-actions">
+      <button class="secondary" data-close="ai-dialog">关闭</button>
+      <button class="secondary" id="generate-ai">生成建议</button>
+      <button class="primary" id="apply-ai" hidden>应用所选</button>
+    </div>
+  </dialog>
   <dialog id="project-dialog">
     <form id="create-form">
       <h2>新建项目</h2>
@@ -71,6 +102,16 @@
       <p id="create-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions"><button type="button" class="secondary" data-close="project-dialog">取消</button><button id="create-project" class="primary">创建项目</button></div>
     </form>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-info delete-warning">
+    <h2 id="delete-title">删除项目？</h2>
+    <p id="delete-info"><strong id="delete-name"></strong><small id="delete-id"></small></p>
+    <p id="delete-warning">项目工作区和未保存的编辑将永久删除。此操作无法撤销。</p>
+    <p id="delete-error" class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="secondary" id="delete-cancel" data-close="delete-dialog" autofocus>取消</button>
+      <button type="button" class="primary" id="delete-confirm">确认删除</button>
+    </div>
   </dialog>
   <dialog id="token-dialog">
     <form id="token-form">

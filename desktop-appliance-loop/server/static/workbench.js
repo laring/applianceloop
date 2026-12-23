@@ -18,6 +18,8 @@ const state = {
 };
 const clean = value => String(value ?? "").replace(/[&<>"']/g, c =>
   ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+// Textareas normalize Windows line endings before exposing their value.
+const normalizeSpec = spec => spec.replace(/\r\n?/g, "\n");
 const safeStatus = s => Object.hasOwn(status, s) ? s : "IDLE";
 const badge = s => `<span class="badge ${safeStatus(s)}">${status[safeStatus(s)][0]}</span>`;
 const terminal = s => ["PASS", "FAIL", "WARN", "SKIP"].includes(s);
@@ -33,9 +35,24 @@ const runBadge = run => !run ? "IDLE" : active(run.status) ? "RUNNING" : run.sta
 async function api(path, options = {}) {
   const response = await fetch("/api" + path, {
     ...options, cache: "no-store",
-    headers: {...(state.token ? {Authorization: "Bearer " + state.token} : {}),
+    headers: {"X-Appliance-Workbench": "1", ...(state.token ? {Authorization: "Bearer " + state.token} : {}),
       ...(options.body ? {"Content-Type": "application/json"} : {})}
   });
+  if (response.status === 401) {
+    if (path === "/templates" && !state.token) {
+      const saved = sessionStorage.getItem("vpes-token") || sessionStorage.getItem("tk");
+      if (saved) {
+        state.token = saved;
+        return api(path, options);
+      }
+    }
+    $("token-button").hidden = false;
+    if (state.token) {
+      state.token = "";
+      sessionStorage.removeItem("vpes-token");
+      sessionStorage.removeItem("tk");
+    }
+  }
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     throw new Error(typeof error.detail === "string" ? error.detail : "请求失败 (HTTP " + response.status + ")");
@@ -51,12 +68,22 @@ function notice(text = "", error = false) {
   panel.classList.toggle("error", error);
 }
 
-function listProjects() {
+function matchingProjects() {
   const term = $("filter").value.trim().toLowerCase();
-  const matches = state.projects.filter(p => (p.name + " " + (types[p.template] || "")).toLowerCase().includes(term));
-  $("projects").innerHTML = matches.map(p => `<button class="project" data-project="${clean(p.id)}"
+  return state.projects.filter(p => (p.name + " " + (types[p.template] || "")).toLowerCase().includes(term));
+}
+
+function listProjects() {
+  $("projects").innerHTML = matchingProjects().map(p => `<div class="project-row">
+    <button class="project" data-project="${clean(p.id)}"
     aria-current="${state.project?.id === p.id}"><span class="project-symbol" aria-hidden="true">${symbols[p.template] || "项"}</span>
-    <span><strong>${clean(p.name)}</strong><small>${clean(types[p.template] || p.template)}${active(p.last_run?.status) ? " · 运行中" : ""}</small></span></button>`).join("") ||
+    <span><strong>${clean(p.name)}</strong><small>${clean(types[p.template] || p.template)}${active(p.last_run?.status) ? " · 运行中" : ""}</small></span></button>
+    <button type="button" class="project-delete" data-delete="${clean(p.id)}"
+      title="删除项目 · ${clean(p.id)}" aria-label="删除项目 ${clean(p.name)}（${clean(p.id)}）">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 6h18M9 6V3h6v3M5 6l1 14a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1l1-14M10 10v7m4-7v7"/>
+      </svg>
+    </button></div>`).join("") ||
     `<p class="sidebar-note">${state.projects.length ? "没有匹配的项目" : "还没有项目"}</p>`;
 }
 
@@ -67,6 +94,7 @@ function selectTab(tab) {
     $(b.dataset.tab).hidden = !selected;
   }
   if (tab === "questions") loadQuestions();
+  if (tab === "definition") specGuide.show();
 }
 
 function questionCard(item) {
@@ -250,7 +278,8 @@ async function openProject(id) {
     if (generation !== state.generation) return;
     const latest = runs[0] ? await data("/runs/" + runs[0].id) : null;
     if (generation !== state.generation) return;
-    Object.assign(state, {project, runs, run: latest, stage: preferredStage(project, latest), cleanSpec: spec.spec, busy: false});
+    if (!state.projects.some(p => p.id === id)) return;
+    Object.assign(state, {project, runs, run: latest, stage: preferredStage(project, latest), cleanSpec: normalizeSpec(spec.spec), busy: false});
     state.questionsLoaded = false;
     $("question-list").replaceChildren();
     sessionStorage.setItem("vpes-project", id);
@@ -258,6 +287,8 @@ async function openProject(id) {
     $("project-type").textContent = types[project.template] || project.template;
     $("project-description").textContent = state.templates[project.template]?.desc || "";
     $("spec").value = spec.spec;
+    state.revision = spec.revision;
+    specGuide.reset();
     $("empty").hidden = true;
     $("project-content").hidden = false;
     listProjects();
@@ -324,8 +355,8 @@ async function launch(stages) {
   }
 }
 
-async function init() {
-  state.token = sessionStorage.getItem("vpes-token") || sessionStorage.getItem("tk") || "";
+async function init(token) {
+  state.token = token || "";
   notice();
   data("/health").then(health => {
     const tools = Object.entries(health.tools);
@@ -336,6 +367,12 @@ async function init() {
   }).catch(() => { $("connection").textContent = "工程服务连接失败"; });
   try {
     const templates = await data("/templates");
+    $("token-button").hidden = !state.token;
+    if (state.token) sessionStorage.setItem("vpes-token", state.token);
+    else {
+      sessionStorage.removeItem("vpes-token");
+      sessionStorage.removeItem("tk");
+    }
     state.templates = Object.fromEntries(templates.map(t => [t.id, t]));
     $("create-form").elements.template.innerHTML = templates.map(t =>
       `<option value="${clean(t.id)}">${clean(t.name)}</option>`).join("");
@@ -346,6 +383,7 @@ async function init() {
     if (first) await openProject(first.id);
     else $("empty-text").textContent = "点击左侧的新建，从风扇、氛围灯或空白模板开始。";
   } catch (error) {
+    $("projects").textContent = "等待连接";
     $("empty-text").textContent = "暂时无法载入项目。";
     notice(error.message, true);
   }
@@ -411,7 +449,9 @@ async function saveReview(form, confirm) {
       });
       if (generation !== state.generation) return;
       if ($("spec").value === state.cleanSpec) $("spec").value = result.spec;
-      state.cleanSpec = result.spec;
+      state.cleanSpec = normalizeSpec(result.spec);
+      state.revision = result.item.revision;
+      specGuide.reset();
       card.outerHTML = questionCard(result.item);
       for (const question of $("question-list").querySelectorAll("form")) question.dataset.revision = result.item.revision;
       notice("已确认 " + result.item.id + "。可重跑产品定义检查，更新验证结果。");
@@ -433,7 +473,76 @@ $("question-list").addEventListener("submit", event => {
   event.preventDefault();
   saveReview(event.target, false);
 });
+const deleteDialog = $("delete-dialog");
+function confirmDeletion(project) {
+  deleteDialog.dataset.id = project.id;
+  $("delete-name").textContent = project.name;
+  $("delete-id").textContent = "项目编号 " + project.id;
+  $("delete-error").hidden = true;
+  deleteDialog.showModal();
+}
+
+async function removeFromList(id) {
+  const index = matchingProjects().findIndex(p => p.id === id);
+  state.projects = state.projects.filter(p => p.id !== id);
+  listProjects();
+  if (state.project?.id !== id) return;
+
+  ++state.generation;
+  clearTimeout(state.timer);
+  state.preview.forEach(url => URL.revokeObjectURL(url));
+  Object.assign(state, {project: null, runs: [], run: null, stage: null, preview: [], detailKey: "",
+    cleanSpec: "", busy: false, questionsLoaded: false});
+  sessionStorage.removeItem("vpes-project");
+  $("spec").value = "";
+  specGuide.reset();
+  $("question-list").replaceChildren();
+  $("project-content").hidden = true;
+  $("empty").hidden = false;
+  const matches = matchingProjects();
+  const next = matches[index] || matches.at(-1);
+  if (next) {
+    $("empty-text").textContent = "正在加载项目…";
+    await openProject(next.id);
+  } else {
+    $("empty-text").textContent = state.projects.length ? "请清除搜索条件或选择其他项目。" : "点击左侧的「新建」创建项目。";
+  }
+}
+
+deleteDialog.addEventListener("cancel", e => {
+  if ($("delete-confirm").disabled) e.preventDefault();
+});
+$("delete-confirm").addEventListener("click", async () => {
+  const id = deleteDialog.dataset.id;
+  const project = state.projects.find(p => p.id === id);
+  if (!project || $("delete-confirm").disabled) return;
+  const errorBox = $("delete-error");
+  errorBox.hidden = true;
+  $("delete-cancel").disabled = $("delete-confirm").disabled = true;
+  $("delete-confirm").textContent = "删除中…";
+  try {
+    await api(base(id), {method: "DELETE"});
+  } catch (error) {
+    errorBox.textContent = "无法删除项目。" + error.message;
+    errorBox.hidden = false;
+    return;
+  } finally {
+    $("delete-cancel").disabled = $("delete-confirm").disabled = false;
+    $("delete-confirm").textContent = "确认删除";
+  }
+  deleteDialog.close();
+  notice();
+  await removeFromList(id);
+  if ($("notice").hidden) notice("已删除项目「" + project.name + "」。");
+});
+
 $("projects").addEventListener("click", e => {
+  const remove = e.target.closest("[data-delete]");
+  if (remove) {
+    const project = state.projects.find(p => p.id === remove.dataset.delete);
+    if (project) confirmDeletion(project);
+    return;
+  }
   const b = e.target.closest("[data-project]");
   if (b && b.dataset.project !== state.project?.id) openProject(b.dataset.project);
 });
@@ -479,9 +588,11 @@ $("save-spec").addEventListener("click", async () => {
   const project = state.project;
   const spec = $("spec").value;
   try {
-    await data(base(project.id) + "/spec", {method: "PUT", body: JSON.stringify({spec})});
+    const result = await data(base(project.id) + "/spec", {method: "PUT", body: JSON.stringify({spec, revision: state.revision})});
     if (state.project?.id === project.id) {
       state.cleanSpec = spec;
+      state.revision = result.revision;
+      specGuide.saved();
       if (!$("question-list").querySelector('[data-dirty="true"]')) state.questionsLoaded = false;
       notice("定义已保存。重新运行阶段可验证本次修改。");
     }
@@ -492,9 +603,10 @@ $("token-button").addEventListener("click", () => $("token-dialog").showModal())
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => $(b.dataset.close).close()));
 $("token-form").addEventListener("submit", e => {
   e.preventDefault();
-  sessionStorage.setItem("vpes-token", e.currentTarget.elements.token.value.trim());
+  const token = e.currentTarget.elements.token.value.trim();
+  e.currentTarget.reset();
   $("token-dialog").close();
-  init();
+  init(token);
 });
 $("create-form").addEventListener("submit", async e => {
   e.preventDefault();
@@ -519,4 +631,5 @@ if (window.parent !== window && document.referrer) {
     window.parent.postMessage("vpes-ready", origin);
   }
 }
+const specGuide = createSpecGuide({$, state, data, base, clean, notice});
 init();
