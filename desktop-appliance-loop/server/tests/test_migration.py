@@ -54,3 +54,26 @@ def test_adc_and_bom_compatibility(tmp_path):
         pin["periph"] = wrong
         save(tmp_path, spec)
         assert wrong in execute(tmp_path, "gen_pins", "--check", expected=1)
+
+
+def test_electrode_workspace_and_protection(tmp_path):
+    from scripts.new_workspace import make
+
+    make("humidifier", tmp_path)
+    execute(tmp_path, "check_spec", "--strict")
+    execute(tmp_path, "gen_pins")
+    execute(tmp_path, "gen_sensor_config")
+    assert "PIN_SENSE_A_ADC_CH 0U" in (tmp_path / "fw/include/board_pins.h").read_text(encoding="utf-8")
+    assert "HUMI_TH_SHORT" in (tmp_path / "fw/include/humi_config.h").read_text(encoding="utf-8")
+    spec = yaml.safe_load((tmp_path / "spec/product.yaml").read_text(encoding="utf-8"))
+    spec["compliance"]["safety_review_required"] = False
+    spec["meta"]["hazards"] = []
+    save(tmp_path, spec)
+    assert "FAIL" in execute(tmp_path, "check_spec", "--strict", expected=1)
+    for key, value in [("bipolar", False), ("confirm_samples", 256), ("sample_timeout_ms", 1)]:
+        sense = spec["electrical"]["water_sense"]
+        original = sense[key]
+        sense[key] = value
+        save(tmp_path, spec)
+        assert "FAIL" in execute(tmp_path, "gen_sensor_config", expected=1)
+        sense[key] = original

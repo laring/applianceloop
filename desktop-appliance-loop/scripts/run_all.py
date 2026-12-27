@@ -61,13 +61,21 @@ def first(out, pat, default=""):
 
 def host_test_commands():
     unity = Path(find_unity()).resolve() / "src"
-    exe = TMP / ("lit_test.exe" if os.name == "nt" else "lit_test")
-    return [
-        ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror", "-Ifw/lib/lit_core", "-Ifw/include",
-         f"-I{unity}", "fw/test/test_core/test_main.c", "fw/lib/lit_core/lit_core.c", str(unity / "unity.c"),
-         "-o", str(exe)],
-        [str(exe)],
-    ]
+    flags = ["gcc", "-std=c99", "-Wall", "-Wextra", "-Werror",
+             "-Ifw/lib/lit_core", "-Ifw/include", f"-I{unity}"]
+    sources = [str(unity / "unity.c")]
+    suites = {"lit_test": ["fw/test/test_core/test_main.c", "fw/lib/lit_core/lit_core.c"]}
+    # Existing workspaces may predate the shared button module.
+    if (ROOT / "fw/lib/common/button.c").is_file():
+        flags.insert(1, "-Ifw/lib/common")
+        sources.append("fw/lib/common/button.c")
+        if (ROOT / "fw/test/test_common/test_button.c").is_file():
+            suites["button_test"] = ["fw/test/test_common/test_button.c"]
+    commands = []
+    for name, files in suites.items():
+        exe = str(TMP / (name + (".exe" if os.name == "nt" else "")))
+        commands.extend([flags + files + sources + ["-o", exe], [exe]])
+    return commands
 
 STAGES = [
     dict(name="tools", title="外部工具准备", cmd=["sh", "scripts/setup_tools.sh"], soft=True,
@@ -75,7 +83,7 @@ STAGES = [
     dict(name="spec", title="产品定义检查", cmd=[PY, "scripts/check_spec.py", "--strict"],
          summary=lambda o: first(o, r"== 闭环检查:.*==")),
     dict(name="timing", title="灯珠时序与电流预算换算", cmd=[PY, "scripts/gen_led_timing.py"],
-         summary=lambda o: first(o, r"时序:.*") or first(o, r"\[FAIL\].*")),
+         summary=lambda o: first(o, r"(?:时序|传感):.*") or first(o, r"\[FAIL\].*")),
     dict(name="pins", title="引脚校验与头文件生成", cmd=[PY, "scripts/gen_pins.py"],
          summary=lambda o: "；".join(x for x in (first(o, r"引脚校验通过"), first(o, r"PWM \d+ Hz.*")) if x)),
     dict(name="netlist", title="SKiDL 网表与 ERC", cmd=[PY, "pcb/power_block.py"],
@@ -101,7 +109,7 @@ STAGES = [
          summary=lambda o: first(o, r"网罩检查:.*")),
     dict(name="fw-test", title="固件主机单元测试", cmd=None, depends=["timing"],
          needs=lambda: None if shutil.which("gcc") and find_unity() else "缺少 gcc 或 Unity（运行 scripts/setup_tools.sh）",
-         summary=lambda o: first(o, r"\d+ Tests \d+ Failures \d+ Ignored")),
+         summary=lambda o: " + ".join(re.findall(r"\d+ Tests \d+ Failures \d+ Ignored", o))),
     dict(name="fw-build", title="固件 ARM 独立编译", cmd=["sh", "fw/tools/arm_build_check.sh"], depends=["pins", "timing"],
          needs=lambda: None if shutil.which("arm-none-eabi-gcc") else "缺少 arm-none-eabi-gcc",
          summary=lambda o: (lambda m: f"Flash {int(m.group(1)) + int(m.group(2))} B / 32768 B，RAM {int(m.group(2)) + int(m.group(3))} B / 6144 B"
@@ -139,7 +147,7 @@ def dependencies(name):
     for dep in deps:
         if dep != "timing" and dep not in available:
             parser.error(f"阶段 {name} 缺少依赖 {dep}")
-    # 只有带灯珠的产品需要 timing。
+    # 仅按模板声明引入灯珠或水位参数换算。
     return [dep for dep in deps if dep in available]
 
 pending = list(selected)

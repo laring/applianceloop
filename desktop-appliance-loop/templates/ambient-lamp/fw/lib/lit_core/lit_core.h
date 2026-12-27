@@ -3,6 +3,7 @@
 /* 氛围灯核心：模式与亮度状态机、按键长短按、效果渲染、电流限幅、灯珠数据编码。无硬件依赖，可在主机上单元测试。 */
 #include <stddef.h>
 #include <stdint.h>
+#include "button.h"
 #include "lamp_config.h"
 
 typedef enum { LAMP_OFF = 0, LAMP_WARM, LAMP_COOL, LAMP_BREATHE, LAMP_RAINBOW, LAMP_MODE_COUNT } lamp_mode_t;
@@ -15,9 +16,7 @@ typedef struct {
     uint16_t scale_permille;          /* 电流限幅缩放，1000 = 未限幅 */
     uint16_t est_ma;                  /* 估算总电流 mA */
     /* 内部状态 */
-    uint8_t btn_level;
-    uint16_t btn_ms, press_ms;
-    uint8_t long_done;
+    button_t btn;                     /* 共享按键模块：去抖、短按、长按 */
     uint32_t t_ms;
 } lamp_t;
 

@@ -1,0 +1,132 @@
+# 桌面加湿器 · 产品定义（模板）。带“假设”的值须确认；未知值写 TBD。
+# 含水与电共存，属高风险特性：须由专业人员评审，AI 输出仅作工程参考。
+schema_version: 0.1
+project:
+  focus: [id, mech, electrical, firmware]
+  deferred: [market, cost, packaging, compliance]
+meta: {product_name: mist, category: 桌面加湿器, version: v0.1, owner: 项目组（负责人待指定）, hazards: [water]}
+market:
+  status: draft
+  target_users: 书桌或床头的个人加湿（假设）
+  target_regions: [CN]
+  price_band_rmb: {min: TBD, max: TBD}
+  differentiators: [缺水双重保护（交流水位检测加传感器失效保护）, USB-C 供电, 电子舱与水箱分隔]
+requirements:
+  status: draft
+  items:
+    - {id: REQ-001, text: "USB-C 5V 供电，机内无市电与电池，雾化模块用市售 5V 模块", priority: must, verify: 检查电路与输入, owner: pcb}
+    - {id: REQ-002, text: "雾化模块由限流开关供电并可由固件开关；低档间歇、高档连续两档雾量", priority: must, verify: 主机单元测试与功能测试, owner: fw}
+    - {id: REQ-003, text: "缺水保护：水位低于电极后不超过 5 s 停止雾化，故障锁存，加水后须按键解除", priority: must, verify: 参数换算检查与单元测试, owner: fw}
+    - {id: REQ-004, text: "水位传感用正负交替的短脉冲，净直流为零，避免电极电解腐蚀", priority: must, verify: 参数检查, owner: pcb}
+    - {id: REQ-005, text: "传感器开路或短路都按缺水处理，并报传感器故障；传感采样中断超时同样停止雾化", priority: must, verify: 单元测试, owner: fw}
+    - {id: REQ-006, text: "无水时不得启动雾化：启动前须先确认有水", priority: must, verify: 单元测试, owner: fw}
+    - {id: REQ-007, text: "连续自动关闭：运行 4 h 后自动关机", priority: should, verify: 单元测试, owner: fw}
+    - {id: REQ-008, text: "水箱容量满足高档连续运行不少于 8 h（雾化速率为假设）", priority: should, verify: 结构检查, owner: mech}
+    - {id: REQ-009, text: "电子舱位于水隔板之下，PCB 与雾化模块不与水直接接触；密封须样品验证", priority: must, verify: 结构装配检查与样品验证, owner: mech}
+    - {id: REQ-010, text: "电极上沿高于雾化片顶面，缺水报警早于雾化片露出", priority: must, verify: 结构检查, owner: mech}
+id: {status: draft, style_keywords: [简约, 圆润], cmf: {color: 白色, material: ABS 底座 + PETG 或 PP 水箱（假设）, finish: 哑光}, logo_text: mist}
+mech:
+  status: draft
+  base: {dia_mm: 84, h_mm: 40, wall_mm: 3.0, floor_mm: 2.0, plate_mm: 3.0, pcb_standoff_mm: 10, usb_opening_mm: {w: 12, h: 6}}
+  base_layout: {usb_overhang_mm: 1.0, max_port_recess_mm: 3.0, button_max_height_mm: 5}
+  module: {l_mm: 35, w_mm: 20, h_mm: 12, gap_above_pcb_mm: 8, x_mm: 0, y_mm: 10}    # 市售雾化模块的参考外形，假设
+  tank: {outer_dia_mm: 60, wall_mm: 2.0, usable_h_mm: 110}
+  atomizer: {top_above_plate_mm: 6, min_water_over_mm: 8}
+  electrode: {tip_above_plate_mm: 14}
+  plate_holes: {button_dia_mm: 4.4, led_dia_mm: 3.0, edge_mm: 1.0}
+  parting_notes: 底座上壳与底板分型；水隔板与底座上壳须密封（假设，待模具厂评审与样品验证）
+electrical:
+  status: draft
+  power: {input: USB-C, mains_in_device: false, voltage_v: 5, max_current_a: 0.5, overhead_a: 0.05}
+  mist_module:                   # 市售 5V USB 雾化模块（驱动板加 16 mm 雾化片）；以下为商家页面标称值，非数据表
+    voltage_v: 5
+    current_max_a: 0.4           # 标称约 2 W
+    freq_khz: [108, 113]         # 雾化片与驱动板匹配，不同频率的模块不可混用
+    source: 商家页面标称值，选型后须按所选模块的规格书核对
+  mist_rate_ml_h: {low: 12, high: 25}     # 假设
+  load_switch:                   # TI TPS2065C 系列（1 A 级），已核对产品页：使能高有效、固定限流约 1.55 A、连续 1 A、FLT 低有效开漏
+    part: TPS2065CDBV
+    enable: active_high
+    current_limit_typ_a: 1.55
+    continuous_max_a: 1.0
+    fault_flag: {polarity: active_low, output: open_drain}
+  water_sense:
+    r_series_ohm: 4700
+    water_ohm: {min: 3000, max: 150000}   # 电极间自来水电阻范围，假设；纯净水或蒸馏水电导率很低，会被判为缺水（偏安全）
+    open_noise_counts: 40                 # 开路时 ADC 读数噪声，假设
+    vdd_v: 3.3
+    adc_bits: 12
+    pulse_ms: 2
+    period_ms: 1000
+    confirm_samples: 3
+    bipolar: true
+    sample_timeout_ms: 3000
+  safety: {max_dry_run_s: 5, auto_off_h: 4}
+  mist_duty_low: {on_ms: 5000, off_ms: 5000}
+  button: {max_height_mm: 5}
+  mcu: STM32C011F6P6
+  pcb:
+    layers: 2
+    thickness_mm: 1.6
+    shape: circle
+    diameter_mm: 76
+    mount_holes: []
+    heights_mm: {CP_Elec: 5.4}
+    layout:
+      usb: {ref: J1}
+      anchors:
+        SW1: {x: -34, y: 0}
+        D2:  {x: -28.6, y: 16.5}
+        D3:  {x: -28.6, y: -16.5}
+      prefs:
+        J2: {x: 0, y: 24, rot: 90, side: bottom}
+        J3: {x: 24, y: 8, side: bottom}
+        J4: {x: 24, y: -10, side: bottom}
+        U2: [-4, 4]
+        U3: [10, -12]
+        U1: [-14, -10]
+        C2: [-14, -15]
+        C3: [-8, -10]
+        C4: [-10, 6]
+        C5: [2, 10]
+        C6: [14, -8]
+        C7: [16, -16]
+        R3: [6, -6]
+        R4: [6, -16]
+        RA: [18, 2]
+        RB: [18, -6]
+        CA: [14, 4]
+        CB: [14, -2]
+        R5: [-24, 12]
+        R6: [-24, -12]
+        C1: {x: 0, y: -26, side: bottom}
+        D1: {x: 12, y: -26, side: bottom}
+        R1: {x: -12, y: -26, side: bottom}
+        R2: {x: -8, y: -22, side: bottom}
+  pins:
+    - {pin: PA0, function: SENSE_A,   net: SENSE_A,   direction: adc_in, periph: ADC_IN0}
+    - {pin: PA1, function: SENSE_B,   net: SENSE_B,   direction: adc_in, periph: ADC_IN1}
+    - {pin: PA2, function: DRIVE_A,   net: DRIVE_A,   direction: out}
+    - {pin: PA3, function: DRIVE_B,   net: DRIVE_B,   direction: out}
+    - {pin: PA4, function: FAULT_N,   net: FAULT_N,   direction: in}
+    - {pin: PA5, function: MIST_EN,   net: MIST_EN,   direction: out}
+    - {pin: PA6, function: LED_RUN,   net: LED_RUN,   direction: out}
+    - {pin: PA7, function: LED_WARN,  net: LED_WARN,  direction: out}
+    - {pin: PA8, function: BTN_MODE,  net: BTN,       direction: in}
+firmware:
+  status: draft
+  toolchain: PlatformIO
+  features: [两档雾量, 缺水保护（交流检测）, 传感器失效保护, 自动关闭]
+external_parts:
+  - {ref: M1, mpn: "市售 5V USB 雾化模块（驱动板 + 16 mm 雾化片）", description: "标称 5V 约 2W，108–113 kHz；型号待选", package: 外部模块, status: 参考（商家页面标称值）}
+  - {ref: E1, mpn: TBD, description: "不锈钢水位电极 ×2（耐腐蚀，型号待选）", package: 外部, qty: 2, status: 待选型}
+packaging: {status: draft, product_name_on_box: mist}
+cost: {status: draft, target_bom_rmb: TBD}
+compliance: {status: draft, safety_review_required: true, notes: "水与电共存：防水与绝缘、防干烧、电极材料、密封须由专业人员评审并经样品验证；低压直流，无无线、无电池（假设）；具体标准待核实"}
+open_questions:
+  - {id: Q1, status: open, text: "雾化模块型号与规格书（电流、频率、保护功能、是否自带使能脚）", recommend: "选型后核对 mist_module 与 load_switch 的余量"}
+  - {id: Q2, status: open, text: "电极材料、间距与实际水电阻范围；纯净水会被判缺水，是否接受", recommend: "取样品水实测后修正 water_sense.water_ohm"}
+  - {id: Q3, status: open, text: "电子舱与水隔板的密封方案与样品验证方法", recommend: "必须样品验证；评审防水等级（待核实）"}
+  - {id: Q4, status: open, text: "雾化速率实测（决定连续运行时长与水箱容量）", recommend: "按实测更新 mist_rate_ml_h"}
+change_log:
+  - {date: 2026-11-08, by: claude, section: all, reason: "由加湿器模板创建"}

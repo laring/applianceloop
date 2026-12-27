@@ -1,0 +1,12 @@
+# 加湿器流水线：阶段顺序与覆盖项（命令里的 python 会换成当前解释器）
+stages:
+  - {name: tools}
+  - {name: spec}
+  - {name: timing, title: 水位传感与保护参数换算, cmd: [python, scripts/gen_sensor_config.py], depends: [spec]}
+  - {name: pins}
+  - {name: netlist, cmd: [python, pcb/humidifier_netlist.py], depends: [spec, pins, timing]}
+  - {name: bom}
+  - {name: board}
+  - {name: assembly, cmd: [python, mech/humidifier_assembly.py]}
+  - {name: fw-test}
+  - {name: fw-build, cmd: [sh, fw/tools/arm_build_check.sh, adc]}

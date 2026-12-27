@@ -2,6 +2,7 @@
 #define LIT_CORE_H
 
 #include <stdint.h>
+#include "../common/button.h"
 
 typedef enum { LIT_STATE_OFF, LIT_STATE_LOW, LIT_STATE_HIGH, LIT_STATE_FAULT } lit_state_t;
 typedef enum { LIT_FAULT_NONE, LIT_FAULT_STALL, LIT_FAULT_OVERCURRENT } lit_fault_t;
@@ -22,12 +23,10 @@ typedef struct {
 
 typedef struct {
     lit_outputs_t outputs;
-    uint32_t button_ms;
+    button_t button;
     uint32_t tach_silence_ms;
     uint32_t fault_low_ms;
     uint32_t led_ms;
-    uint8_t button_candidate;
-    uint8_t button_stable;
 } lit_core_t;
 
 void lit_core_init(lit_core_t *core);

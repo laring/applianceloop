@@ -6,28 +6,16 @@ static const uint16_t LEVELS[3] = {LAMP_LEVEL0_PERMILLE, LAMP_LEVEL1_PERMILLE, L
 void lamp_init(lamp_t *l)
 {
     l->mode = LAMP_OFF; l->level = 1; l->scale_permille = 1000; l->est_ma = 0;
-    l->btn_level = 0; l->btn_ms = 0; l->press_ms = 0; l->long_done = 0; l->t_ms = 0;
+    button_init(&l->btn, DEBOUNCE_MS, LAMP_LONG_PRESS_MS); l->t_ms = 0;
     for (size_t i = 0; i < LAMP_LED_COUNT; i++) l->px[i] = (rgb_t){0, 0, 0};
 }
 
 void lamp_step(lamp_t *l, uint32_t dt, uint8_t raw)
 {
     l->t_ms += dt;
-    raw = raw ? 1 : 0;
-    if (raw != l->btn_level) {                        /* 去抖 */
-        l->btn_ms = (uint16_t)(l->btn_ms + dt);
-        if (l->btn_ms >= DEBOUNCE_MS) {
-            l->btn_level = raw; l->btn_ms = 0;
-            if (raw) { l->press_ms = 0; l->long_done = 0; }
-            else if (!l->long_done) l->mode = (lamp_mode_t)((l->mode + 1) % LAMP_MODE_COUNT);   /* 短按：切换模式 */
-        }
-    } else {
-        l->btn_ms = 0;
-    }
-    if (l->btn_level && !l->long_done) {              /* 长按：切换亮度档，每次按住只触发一次 */
-        l->press_ms = (uint16_t)(l->press_ms + dt);
-        if (l->press_ms >= LAMP_LONG_PRESS_MS) { l->level = (uint8_t)((l->level + 1) % 3); l->long_done = 1; }
-    }
+    uint8_t ev = button_step(&l->btn, dt, raw);
+    if (ev & BTN_EV_SHORT) l->mode = (lamp_mode_t)((l->mode + 1) % LAMP_MODE_COUNT);   /* 短按：切换模式 */
+    if (ev & BTN_EV_LONG)  l->level = (uint8_t)((l->level + 1) % 3);                   /* 长按：切换亮度档，每次按住只触发一次 */
 }
 
 static rgb_t scale(rgb_t c, uint32_t pm)

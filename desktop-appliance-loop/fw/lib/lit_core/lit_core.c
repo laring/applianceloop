@@ -20,18 +20,6 @@ static void enter(lit_core_t *core, lit_state_t state, lit_fault_t fault)
     core->led_ms = 0;
 }
 
-static uint8_t pressed(lit_core_t *core, uint32_t dt, uint8_t input)
-{
-    if (input != core->button_candidate) {
-        core->button_candidate = input;
-        core->button_ms = 0;
-    }
-    core->button_ms = elapsed(core->button_ms, dt, LIT_BTN_DEBOUNCE_MS);
-    if (core->button_ms < LIT_BTN_DEBOUNCE_MS || input == core->button_stable) return 0;
-    core->button_stable = input;
-    return input;
-}
-
 static void update_led(lit_core_t *core, uint32_t dt)
 {
     lit_outputs_t *outputs = &core->outputs;
@@ -52,6 +40,7 @@ static void update_led(lit_core_t *core, uint32_t dt)
 void lit_core_init(lit_core_t *core)
 {
     *core = (lit_core_t){0};
+    button_init(&core->button, LIT_BTN_DEBOUNCE_MS, 0);
 }
 
 void lit_core_step(lit_core_t *core, uint32_t dt, const lit_inputs_t *inputs)
@@ -60,7 +49,7 @@ void lit_core_step(lit_core_t *core, uint32_t dt, const lit_inputs_t *inputs)
     const uint8_t was_running = outputs->fan_en;
     lit_state_t previous = outputs->state;
 
-    if (pressed(core, dt, inputs->button_raw != 0)) {
+    if (button_step(&core->button, dt, inputs->button_raw) & BTN_EV_PRESS) {
         switch (outputs->state) {
         case LIT_STATE_OFF:
             if (inputs->fault_n) enter(core, LIT_STATE_LOW, LIT_FAULT_NONE);
