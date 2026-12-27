@@ -421,3 +421,11 @@ def test_generic_water_risk_is_not_cleared_by_string_false():
     spec = 'meta: {hazards: [water]}\nrequirements: {items: []}\ncompliance: {safety_review_required: "false"}'
     checks = c.put(f"/api/products/{pid}/spec", json={"spec": spec}).json()["checks"]
     assert next(row for row in checks if row["name"] == "safety")["status"] == "FAIL"
+
+
+def test_planning_import_preserves_yaml_and_initial_revision():
+    spec = 'meta: {product_name: "a: b #1"}\nrequirements: {items: []}\n'
+    created = c.post("/api/products", json={"template": "blank", "name": "plan", "spec": spec})
+    assert created.status_code == 201
+    saved = c.get(f"/api/products/{created.json()['id']}/spec").json()
+    assert saved == {"spec": spec, "revision": A.revision_of(spec.encode("utf-8"))}

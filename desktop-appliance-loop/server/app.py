@@ -222,7 +222,7 @@ def make_workspace(tpl: str, dest: Path, name: str, spec_text: Optional[str]):
             "compliance": {"status": "draft", "safety_review_required": False, "notes": "待核实"},
             "change_log": []}, allow_unicode=True, sort_keys=False), encoding="utf-8")
     if spec_text:
-        (dest / "spec/product.yaml").write_text(spec_text, encoding="utf-8")
+        (dest / "spec/product.yaml").write_bytes(spec_text.encode("utf-8"))
 
 
 class CreateProduct(BaseModel):

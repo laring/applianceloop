@@ -6,12 +6,12 @@ const status = {
   PASS: ["通过", "✓"], FAIL: ["失败", "×"], WARN: ["有警告", "!"], SKIP: ["跳过", "–"]
 };
 const titles = {
-  tools: "工具准备", spec: "产品定义检查", timing: "灯珠时序与电流", pins: "引脚校验",
+  tools: "工具准备", spec: "产品定义检查", pins: "引脚校验",
   netlist: "电路网表与 ERC", bom: "BOM 同步", board: "布板与 DRC", assembly: "结构装配",
   skeleton: "整机包络", "fw-test": "固件单元测试", "fw-build": "ARM 固件编译", qualification: "样机验证与放行条件"
 };
-const types = {"lit-fan": "桌面风扇", "ambient-lamp": "氛围灯", "desktop-humidifier": "桌面加湿器", blank: "通用产品"};
-const symbols = {"lit-fan": "风", "ambient-lamp": "灯", "desktop-humidifier": "水"};
+const types = {"lit-fan": "桌面风扇", "ambient-lamp": "氛围灯", "desktop-humidifier": "加湿器 · 外贴液位", humidifier: "加湿器 · 交流电极", blank: "通用产品"};
+const symbols = {"lit-fan": "风", "ambient-lamp": "灯", "desktop-humidifier": "水", humidifier: "极"};
 const state = {
   projects: [], templates: {}, project: null, runs: [], run: null, stage: null, token: "",
   generation: 0, timer: null, detailKey: "", preview: [], busy: false, cleanSpec: "", questionsLoaded: false
@@ -381,7 +381,7 @@ async function init(token) {
     const saved = sessionStorage.getItem("vpes-project");
     const first = state.projects.find(p => p.id === saved) || state.projects[0];
     if (first) await openProject(first.id);
-    else $("empty-text").textContent = "点击左侧的新建，从风扇、氛围灯或空白模板开始。";
+    else $("empty-text").textContent = "点击左侧的新建，选择工程模板。也可以从产品规划生成规格骨架。";
   } catch (error) {
     $("projects").textContent = "等待连接";
     $("empty-text").textContent = "暂时无法载入项目。";
