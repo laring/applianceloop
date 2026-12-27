@@ -33,11 +33,18 @@ if fan:
                  f"{fan['size_mm']}mm 5V 4线风扇，满速电流 {fan['current_max_a']} A", "模组", 1, 0, 0, "unknown", "",
                  "参考型号（Q21：量产型号另行选定）"])
 
-external_parts = spec["electrical"].get("external_parts", [])
+# 旧工作区把外购件放在 electrical 下。两个位置同时存在时按位号去重。
+parts_by_ref = {}
+for part in [*spec.get("external_parts", []), *spec["electrical"].get("external_parts", [])]:
+    ref = part["ref"]
+    if ref in parts_by_ref and parts_by_ref[ref] != part:
+        raise SystemExit(f"外购件 {ref} 定义冲突，请核对 external_parts")
+    parts_by_ref[ref] = part
+external_parts = parts_by_ref.values()
 for component in external_parts:
     rows.append([component["ref"], component.get("mpn") or "TBD", component["description"],
                  component.get("package", "整机部件"), component.get("qty", 1),
-                 0, 0, "unknown", component.get("source", ""), component["status"]])
+                 0, 0, "unknown", component.get("source", ""), component.get("status", "待选型")])
 
 with open(ROOT / "spec/bom.csv", "w", newline="", encoding="utf-8") as f:
     w = csv.writer(f)

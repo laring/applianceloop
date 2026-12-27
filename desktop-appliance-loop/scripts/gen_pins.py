@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 spec = yaml.safe_load((ROOT / "spec/product.yaml").read_text(encoding="utf-8"))
 mcu = yaml.safe_load((ROOT / "fw/data/stm32c011f6_tssop20.yaml").read_text(encoding="utf-8"))
 
-errors, rows = [], []
+errors, rows, adc_ch = [], [], {}
 seen_pin, seen_net = {}, {}
 for p in spec["electrical"]["pins"]:
     pin, net, func = p["pin"], p["net"], p["function"]
@@ -37,7 +37,13 @@ for p in spec["electrical"]["pins"]:
     seen_pin[pin], seen_net[net] = func, func
     af = None
     periph = p.get("periph")
-    if periph:
+    if periph and periph.startswith("ADC_IN"):                 # 模拟输入：校验 ADC 通道号
+        ch = mcu.get("adc_channels", {}).get(pin)
+        if ch is None or periph != f"ADC_IN{ch}":
+            errors.append(f"{func}: {pin} 不是 {periph}（该脚的 ADC 通道为 {ch}）")
+        else:
+            adc_ch[net] = ch
+    elif periph:
         hits = [n for n, f in mcu["pins"][pin]["af"].items() if f == periph]
         if not hits:
             errors.append(f"{func}: {pin} 没有复用功能 {periph}")
@@ -47,7 +53,7 @@ for p in spec["electrical"]["pins"]:
 
 print(f"== 引脚校验（{mcu['package']}）==")
 for func, net, pin, num, d, periph, af in rows:
-    extra = f"  {periph}=AF{af}" if af is not None else ""
+    extra = f"  {periph}=AF{af}" if af is not None else (f"  {periph}" if periph else "")
     print(f"  {func:<11} {net:<9} {pin:<5} 封装脚 {num:<3} {d}{extra}")
 print(f"  保留: " + ", ".join(f"{k}={v}" for k, v in mcu["reserved"].items()))
 for e in errors:
@@ -88,6 +94,8 @@ for func, net, pin, num, d, periph, af in rows:
     lines.append(f"#define PIN_{net}_PIN  GPIO_PIN_{n}")
     if af is not None:
         lines.append(f"#define PIN_{net}_AF   {af}U")
+    if net in adc_ch:
+        lines.append(f"#define PIN_{net}_ADC_CH {adc_ch[net]}U")
     lines.append("")
 if psc is not None:
     lines += ["/* 风扇 PWM 与测速参数：由 spec 的 firmware.pwm_freq_hz 与风扇 tach_ppr 换算 */",

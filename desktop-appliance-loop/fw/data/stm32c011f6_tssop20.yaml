@@ -8,6 +8,18 @@ reserved:                      # 本项目不得占用
   PA13: SWDIO
   PA14: SWCLK/BOOT0
   PF2: NRST
+adc_channels:                  # ADC 输入通道（来源：KiCad 官方 MCU_ST_STM32C0 符号的备选功能 ADC1_INx）
+  PA0: 0
+  PA1: 1
+  PA2: 2
+  PA3: 3
+  PA4: 4
+  PA5: 5
+  PA6: 6
+  PA7: 7
+  PA8: 8
+  PA13: 13
+  PA14: 14
 pins:
   PB7:  {tssop: 1,  af: {0: USART1_RX, 1: TIM1_CH4, 2: TIM17_CH1N, 3: TIM3_CH4, 6: I2C1_SDA, 7: EVENTOUT, 9: USART2_CTS, 10: TIM16_CH1, 11: TIM3_CH1, 14: I2C1_SCL}}
   PC14: {tssop: 2,  af: {0: USART1_TX, 1: TIM1_ETR, 2: TIM1_BKIN2, 8: IR_OUT, 9: USART2_RTS_DE_CK, 10: TIM17_CH1, 11: TIM3_CH2, 14: I2C1_SDA, 15: EVENTOUT}}
