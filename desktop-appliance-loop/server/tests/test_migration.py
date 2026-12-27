@@ -77,3 +77,26 @@ def test_electrode_workspace_and_protection(tmp_path):
         save(tmp_path, spec)
         assert "FAIL" in execute(tmp_path, "gen_sensor_config", expected=1)
         sense[key] = original
+
+
+def test_template_manifest_and_shared_tools(tmp_path):
+    from scripts.new_workspace import make
+
+    for template in ("ambient-lamp", "desktop-humidifier", "humidifier", "lit-fan"):
+        ws = tmp_path / template
+        make(template, ws)
+        assert not (ws / "pcb/poc_power").exists()
+        assert (ws / "pcb/build_board.py").is_file()
+        assert (ws / "scripts/kicad_tools.py").is_file()
+        if template == "lit-fan":
+            assert (ws / "mech/build_fan_guards.py").is_file()
+            continue
+        assert not (ws / "pcb/power_block.py").exists()
+        manifest = yaml.safe_load((ws / "pipeline.yaml").read_text(encoding="utf-8"))
+        seen = set()
+        for row in manifest["stages"]:
+            assert row["name"] not in seen
+            assert set(row.get("depends", [])) <= seen
+            if "cmd" in row:
+                assert (ws / row["cmd"][1]).is_file()
+            seen.add(row["name"])
