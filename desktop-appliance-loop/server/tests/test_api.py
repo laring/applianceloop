@@ -388,3 +388,36 @@ def test_can_confirm_a_block_style_question_without_an_explicit_status():
     assert response.status_code == 200, response.text
     assert "# 保留说明" in response.json()["spec"]
     assert A.yaml.safe_load(response.json()["spec"])["open_questions"][0]["status"] == "closed"
+
+
+def test_electrode_template_stage_dependencies_and_download():
+    assert "humidifier" in {row["id"] for row in c.get("/api/templates").json()}
+    pid = mk("电极水位检测", "humidifier")
+    route = f"/api/products/{pid}"
+    workspace = A.DATA / "products" / pid / "workspace"
+    assert (workspace / "mech/humidifier_assembly.py").is_file()
+    assert not (workspace / "scripts/qualification.py").exists()
+    assert c.post(route + "/runs", json={"stages": ["qualification"]}).status_code == 400
+    initial = c.get(route + "/spec").json()
+    result = c.post(route + "/runs", json={"stages": ["timing"], "revision": initial["revision"]})
+    assert result.status_code == 202
+    run = wait(result.json()["id"], 60)
+    assert run["status"] == "done" and run["only"] == ["spec", "timing"]
+    header = "fw/include/humi_config.h"
+    assert any(a["path"] == header and a["stage"] == "timing" for a in run["artifacts"])
+    file_url = f"/api/runs/{run['id']}/files/{header}"
+    assert c.get(file_url, headers={"Authorization": ""}).status_code == 401
+    assert "HUMI_TH_LOW" in c.get(file_url).text
+    updated = initial["spec"].replace("bipolar: true", "bipolar: false")
+    assert c.put(route + "/spec", json={**initial, "spec": updated}).status_code == 200
+    failed = wait(c.post(route + "/runs", json={"stages": ["timing"]}).json()["id"], 60)
+    assert failed["status"] == "failed"
+    assert not any(a["path"] == header for a in failed["artifacts"])
+    assert "HUMI_TH_LOW" in c.get(file_url).text
+
+
+def test_generic_water_risk_is_not_cleared_by_string_false():
+    pid = mk()
+    spec = 'meta: {hazards: [water]}\nrequirements: {items: []}\ncompliance: {safety_review_required: "false"}'
+    checks = c.put(f"/api/products/{pid}/spec", json={"spec": spec}).json()["checks"]
+    assert next(row for row in checks if row["name"] == "safety")["status"] == "FAIL"

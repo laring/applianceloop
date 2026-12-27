@@ -58,10 +58,11 @@ TEMPLATES = {
                            "desc": "雾化电源与缺水保护、控制板、湿干分腔、固件及样机验证"},
 
     "lit-fan": {"name": "桌面风扇（低压直流，含 PCB 与固件）", "runner": "run_all",
-                "include": ["spec", "scripts", "mech", "pcb", "fw", "id"],
                 "desc": "完整自动化流水线：检查 → 引脚 → 网表 → BOM → 布板 → 结构装配 → 固件测试与编译"},
     "ambient-lamp": {"name": "桌面氛围灯（USB 5V、环形 LED，含 PCB 与固件）", "runner": "run_all", "overlay": "ambient-lamp",
                      "desc": "完整自动化流水线：spec 检查 → 灯珠时序与电流预算 → 引脚 → 网表 → BOM → 圆形板布板 → 灯罩结构装配 → 固件测试与编译"},
+    "humidifier": {"name": "桌面加湿器（交流电极检测）", "runner": "run_all", "overlay": "humidifier",
+                   "desc": "双向脉冲水位检测、缺水和传感器保护、圆形控制板与水隔板装配。需专业评审与样机验证。"},
     "blank": {"name": "空白产品（仅 spec 检查）", "runner": "generic",
               "desc": "只做 spec 结构与需求检查；其余阶段需要为该品类编写生成器后才能自动化"},
 }
@@ -76,11 +77,11 @@ STAGE_NAMES = {
 }
 GENERIC_NAMES = {
     "parse": "YAML 解析", "structure": "必需章节", "requirements": "需求清单",
-    "locked": "锁定章节无 TBD", "safety": "市电安规评审标记", "questions": "待确认问题",
+    "locked": "锁定章节无 TBD", "safety": "安规评审标记", "questions": "待确认问题",
 }
 STAGE_ARTIFACTS = {
     "spec": ["fw/include/humidifier_config.h"],
-    "timing": ["fw/include/lamp_config.h"],
+    "timing": ["fw/include/lamp_config.h", "fw/include/humi_config.h"],
     "pins": ["fw/include/board_pins.h"],
     "netlist": ["pcb/poc_power/*.net", "pcb/poc_power/report.txt", "pcb/poc_power/circuit.json"],
     "bom": ["spec/bom.csv"],
@@ -182,9 +183,11 @@ def generic_checks(spec_path: Path) -> list:
               and "TBD" in json.dumps(v, ensure_ascii=False)]
     add("locked", "锁定章节无 TBD", "FAIL" if locked else "PASS", ("含 TBD: " + ", ".join(locked)) if locked else "通过")
     mains = bool(((spec.get("electrical") or {}).get("power") or {}).get("mains_in_device"))
-    review = bool((spec.get("compliance") or {}).get("safety_review_required"))
-    add("safety", "市电安规评审标记", "FAIL" if mains and not review else "PASS",
-        "机内含市电但未标记安规评审" if mains and not review else "通过")
+    review = (spec.get("compliance") or {}).get("safety_review_required") is True
+    hazards = (spec.get("meta") or {}).get("hazards") or []
+    needs_review = mains or any(h in ("water", "heat", "battery", "mains") for h in hazards)
+    add("safety", "安规评审标记", "FAIL" if needs_review and not review else "PASS",
+        "风险特性未标记专业评审" if needs_review and not review else "通过")
     oq = [q for q in (spec.get("open_questions") or []) if isinstance(q, dict) and q.get("status") not in ("closed", "deferred")]
     add("questions", "待确认问题", "WARN" if oq else "PASS", f"{len(oq)} 个未关闭")
     return out
@@ -205,15 +208,9 @@ def validate_spec_text(text: str):
 def make_workspace(tpl: str, dest: Path, name: str, spec_text: Optional[str]):
     t = TEMPLATES[tpl]
     dest.mkdir(parents=True)
-    if t.get("overlay"):                          # 共享件 + 品类专属件（见 scripts/new_workspace.py）
-        sys.path.insert(0, str(REPO / "scripts"))
-        import new_workspace
-        new_workspace.make(t["overlay"], dest)
-    elif t["runner"] == "run_all":
-        for sub in t["include"]:
-            shutil.copytree(REPO / sub, dest / sub, ignore=shutil.ignore_patterns(
-                "__pycache__", "poc_power", "*.step", "*.png", "*.zip", "*.pyc", "lit-a-validation.json"))
-        (dest / "reports").mkdir()
+    if t["runner"] == "run_all":
+        from scripts.new_workspace import make
+        make(t.get("overlay", tpl), dest)
     else:
         (dest / "spec").mkdir()
         (dest / "spec/product.yaml").write_text(yaml.safe_dump({
@@ -858,7 +855,8 @@ def archive_firmware(run, workspace: Path):
         with zipfile.ZipFile(pending, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.write(firmware, firmware.name)
             for file in (output / "lit.map", workspace / "fw/include/board_pins.h",
-                         workspace / "fw/include/lamp_config.h"):
+                         workspace / "fw/include/lamp_config.h", workspace / "fw/include/humi_config.h",
+                         workspace / "fw/include/humidifier_config.h"):
                 if file.is_file():
                     archive.write(file, file.name)
             archive.write(workspace / "spec/product.yaml", "product.yaml")

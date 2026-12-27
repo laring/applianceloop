@@ -92,7 +92,7 @@ class Report:
 
     def safety(self):
         mains = bool(dig(self.spec, "electrical.power.mains_in_device"))
-        review = bool(dig(self.spec, "compliance.safety_review_required"))
+        review = dig(self.spec, "compliance.safety_review_required") is True
         if mains and not review:
             self.add("FAIL", "机内含市电，必须设 safety_review_required: true 并由安规人员评审", "compliance")
         if mains:
