@@ -122,8 +122,12 @@ try:
     title_font = ImageFont.truetype("msyh.ttc", 32)
     labels = ("桌面加湿器 · 水电分腔", "湿区", "干区", "雾化驱动", "控制板", "最低液位", "外贴电极", "排水槽", "概念剖面 · 密封、排液与触及性待实物验证")
 except OSError:
-    font = ImageFont.truetype("DejaVuSans.ttf", 21)
-    title_font = ImageFont.truetype("DejaVuSans.ttf", 32)
+    # Matplotlib ships this font even on hosts without system fonts.
+    from matplotlib import get_data_path
+
+    fallback = Path(get_data_path()) / "fonts/ttf/DejaVuSans.ttf"
+    font = ImageFont.truetype(str(fallback), 21)
+    title_font = ImageFont.truetype(str(fallback), 32)
     labels = ("Desktop humidifier", "Wet chamber", "Dry chamber", "Atomizer driver", "Control PCB", "Minimum level", "External electrode", "Drain", "Concept section - verify seal, drainage and access on hardware")
 scale = min(5.5, 790 / width, 510 / height)
 

@@ -24,7 +24,7 @@ Windows 本机启动器设置 `APPLIANCE_LOCAL_WORKBENCH=1`，允许从 `127.0.0
 |---|---|
 | `GET /api/health` | 服务与工具可用性（KiCad、Java、ARM 工具链、cadquery、skidl） |
 | `GET /api/cases` | IIINNOW 案例列表及对应 YAML 规格 |
-| `GET /api/templates` | 模板列表（`lit-fan` 桌面风扇、`ambient-lamp` 桌面氛围灯，均为完整流水线；`blank` 仅 spec 检查） |
+| `GET /api/templates` | 硬件模板包括 lit-fan、ambient-lamp、desktop-humidifier（外贴）和 humidifier（交流电极），blank 仅做规格检查 |
 | `POST /api/products` | 创建产品 `{name, template, spec?}` |
 | `GET/DELETE /api/products[/{id}]` | 列表、详情、删除 |
 | `GET/PUT /api/products/{id}/spec` | 读取、保存 spec（保存时做 YAML 校验与通用检查） |
@@ -64,3 +64,9 @@ Windows 本机启动器设置 `APPLIANCE_LOCAL_WORKBENCH=1`，允许从 `127.0.0
 ### 规格修订和任务追溯
 
 读取规格会返回 revision。保存规格时可附带读到的 revision，过期时返回 409。任务响应包含 spec_revision，可通过 GET /api/products/{id}/spec/versions/{revision} 获取对应 YAML。任务的 spec 阶段反馈包含问题、严重程度和回流目标。
+
+## 产品规划与模板兼容
+
+工作台顶栏的产品规划使用同源页面 /vertical-platform.html。规划在当前浏览器保存，可下载 YAML 或创建独立的 blank 工程。GET /api/cases 继续返回三个原有示例，GET /api/templates 还提供交流电极方案。该模板的 timing 依赖 spec，输出 fw/include/humi_config.h。旧外贴模板仍走 qualification 和实测确认。
+
+完整联调使用 python server/tests/e2e.py。见 [迁移验收报告](../docs/migration/REPORT.md)。

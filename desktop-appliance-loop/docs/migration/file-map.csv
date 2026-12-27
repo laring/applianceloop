@@ -2,7 +2,7 @@ source,target,decision
 .github/workflows/ci.yml,.github/workflows/ci.yml,保留目标或仅参考，历史产物不作验收
 README.md,README.md,保留目标或仅参考，历史产物不作验收
 core/fw/data/stm32c011f6_tssop20.yaml,fw/data/stm32c011f6_tssop20.yaml,合并
-core/fw/include/stm32c0xx_hal_conf.h,fw/include/stm32c0xx_hal_conf.h,合并
+core/fw/include/stm32c0xx_hal_conf.h,fw/tools/arm_build_check.sh + templates/humidifier/fw/platformio.ini,按模板启用 ADC
 core/fw/lib/common/button.c,fw/lib/common/button.c,新增
 core/fw/lib/common/button.h,fw/lib/common/button.h,新增
 core/fw/test/test_common/test_button.c,fw/test/test_common/test_button.c,新增
@@ -28,7 +28,7 @@ server/README.md,server/README.md,保留目标或仅参考，历史产物不作�
 server/app.py,server/app.py,合并
 server/requirements.txt,server/requirements.txt,沿用目标等价实现
 server/static/index.html,server/static/index.html,交互整合，保留工作台
-server/tests/e2e.py,server/tests/test_api.py,适配目标鉴权与任务测试
+server/tests/e2e.py,server/tests/e2e.py,适配目标鉴权与任务测试
 server/tests/test_api.py,server/tests/test_api.py,合并
 templates/ambient-lamp/fw/lib/lit_core/lit_core.c,templates/ambient-lamp/fw/lib/lit_core/lit_core.c,合并
 templates/ambient-lamp/fw/lib/lit_core/lit_core.h,templates/ambient-lamp/fw/lib/lit_core/lit_core.h,合并
@@ -69,7 +69,7 @@ templates/lit-fan/fw/src/main.c,fw/src/main.c,沿用目标等价实现
 templates/lit-fan/fw/src/stm32c0xx_it.c,fw/src/stm32c0xx_it.c,沿用目标等价实现
 templates/lit-fan/fw/test/test_core/test_main.c,fw/test/test_core/test_main.c,沿用目标等价实现
 templates/lit-fan/id/.gitkeep,id/.gitkeep,沿用目标等价实现
-templates/lit-fan/id/concept_A.png,id/concept_A.png,合并
+templates/lit-fan/id/concept_A.png,id/concept_A.png,保留原图不覆盖
 templates/lit-fan/id/design_brief.md,id/design_brief.md,沿用目标等价实现
 templates/lit-fan/id/selected.md,id/selected.md,沿用目标等价实现
 templates/lit-fan/mech/.gitkeep,mech/.gitkeep,沿用目标等价实现
@@ -82,4 +82,4 @@ templates/lit-fan/pipeline.yaml,scripts/run_all.py,复用风扇默认阶段，�
 templates/lit-fan/scripts/check_spec.py,scripts/check_spec.py,合并
 templates/lit-fan/spec/product.yaml,spec/product.yaml,沿用目标等价实现
 web/dashboard_template.html,platform/template.html,保留目标或仅参考，历史产物不作验收
-web/vertical-platform.html,server/static/vertical-platform.html,新增
+web/vertical-platform.html,server/static/vertical-platform.html + server/static/planning.js,适配浏览器存储与工作台移交

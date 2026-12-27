@@ -1,5 +1,9 @@
 # 桌面小家电 · 垂直工程闭环（v0.1 试点）
 
+## 工程工作台
+
+参阅 [服务与接口](server/README.md) 和 [迁移验收报告](docs/migration/REPORT.md)。工作区生成器支持 lit-fan、ambient-lamp、desktop-humidifier（外贴液位）和 humidifier（交流电极）。产品规划可将规格骨架移交到通用项目。
+
 ## 一键运行整条流水线
 
 ```bash

@@ -72,8 +72,8 @@ STAGE_NAMES = {
     "tools": "外部工具准备", "spec": "产品定义检查", "timing": "灯珠时序与电流预算换算",
     "pins": "引脚校验与头文件生成", "netlist": "SKiDL 网表与 ERC", "bom": "BOM 同步",
     "board": "自动布板（摆放、布线、DRC、Gerber）", "assembly": "结构装配检查（真实布板）",
-    "skeleton": "整机骨架包络检查", "fw-test": "固件主机单元测试", "fw-build": "固件 ARM 独立编译",
-    "fan-guards": "Candidate A STEP", "qualification": "样机验证与放行条件",
+    "skeleton": "整机骨架包络检查", "fan-guards": "Candidate A STEP",
+    "fw-test": "固件主机单元测试", "fw-build": "固件 ARM 独立编译", "qualification": "样机验证与放行条件",
 }
 GENERIC_NAMES = {
     "parse": "YAML 解析", "structure": "必需章节", "requirements": "需求清单",

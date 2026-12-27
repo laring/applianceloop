@@ -429,3 +429,12 @@ def test_planning_import_preserves_yaml_and_initial_revision():
     assert created.status_code == 201
     saved = c.get(f"/api/products/{created.json()['id']}/spec").json()
     assert saved == {"spec": spec, "revision": A.revision_of(spec.encode("utf-8"))}
+
+
+def test_fan_api_matches_cli_default_order():
+    import ast
+
+    module = ast.parse((A.REPO / "scripts/run_all.py").read_text(encoding="utf-8"))
+    default = next(ast.literal_eval(row.value) for row in module.body if isinstance(row, ast.Assign)
+                   and getattr(row.targets[0], "id", "") == "DEFAULT")
+    assert [row["name"] for row in A.stages_for("lit-fan")] == default
