@@ -9,3 +9,8 @@ __pycache__/
 /desktop-appliance-loop/server/data/
 /desktop-appliance-loop/.pipeline-tmp/
 *.local
+
+__pycache__/
+*.pyc
+*.pyo
+
